@@ -1,0 +1,63 @@
+@using AplicacionBlazor.DTOs.Fotografia
+@inject IFotografiasApiService Api
+@inject SesionWeb Sesion
+@implements IDisposable
+
+<section class="card card-body my-3" aria-label="Fotografías">
+    <h2>Fotografías</h2>
+    @if (_cargando) { <p aria-live="polite">Cargando fotografías...</p> }
+    else if (_error is not null)
+    { <p role="alert">@_error</p><button class="btn btn-outline-secondary" @onclick="CargarAsync">Volver a consultar fotografías</button> }
+    else if (_fotos.Count == 0) { <p>No hay fotografías registradas en este contexto.</p> }
+    else
+    {
+        <div class="row g-3">
+        @foreach (var foto in _fotos)
+        {
+            <article @key="foto.Id" class="col-sm-6 col-lg-4" aria-label="@($"Fotografía {foto.Id}")">
+                @if (!_noDisponibles.Contains(foto.Id))
+                { <img src="@foto.UrlArchivo" alt="@($"Fotografía {foto.Id}")" class="img-fluid rounded" style="max-height:240px" referrerpolicy="no-referrer" @onerror="() => _noDisponibles.Add(foto.Id)" /> }
+                else { <p role="status">Imagen no disponible. Los metadatos se conservan.</p> }
+                <p><a href="@foto.UrlArchivo" target="_blank" rel="noopener noreferrer">Abrir fotografía @foto.Id ampliada</a></p>
+                <p>Fecha de toma: @FechasEventos.Mostrar(foto.FechaHoraToma)</p>
+                <p>Latitud: @foto.Latitud.ToString("0.######") · Longitud: @foto.Longitud.ToString("0.######")</p>
+                <p>Tomada por: @(Sesion.Acceso?.Usuario is { } u && u.Id == foto.TomadaPorId ? u.NombreCompleto : $"Usuario {foto.TomadaPorId}")</p>
+                <p>@(foto.Activo ? "Activa" : "Inactiva · evidencia histórica")</p>
+            </article>
+        }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int PotreroId { get; set; }
+    [Parameter] public int CampaniaId { get; set; }
+    [Parameter] public int? EventoId { get; set; }
+    [Parameter] public int? TareaId { get; set; }
+    [Parameter] public int? JornadaId { get; set; }
+    private IReadOnlyList<FotografiaDto> _fotos = [];
+    private readonly HashSet<int> _noDisponibles = [];
+    private CancellationTokenSource? _consulta;
+    private bool _cargando, _cerrado;
+    private string? _error;
+    protected override void OnInitialized() => Sesion.Cambio += CambioSesion;
+    protected override Task OnParametersSetAsync() => CargarAsync();
+    private async Task CargarAsync()
+    {
+        if (_cerrado) return;
+        _consulta?.Cancel(); _consulta?.Dispose(); _consulta = new(); var ct = _consulta.Token;
+        _fotos = []; _noDisponibles.Clear(); _error = null; _cargando = true;
+        try { var datos = await Api.ListarAsync(EmpresaId, EstablecimientoId, PotreroId, CampaniaId, EventoId, TareaId, JornadaId, ct); ct.ThrowIfCancellationRequested(); _fotos = datos; }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+    private async void CambioSesion()
+    {
+        try { await InvokeAsync(async () => { if (_cerrado) return; _consulta?.Cancel(); _fotos = []; _noDisponibles.Clear(); _error = null; _cargando = false; if (Sesion.Autenticada && Sesion.EmpresaActual?.EmpresaId == EmpresaId) await CargarAsync(); StateHasChanged(); }); }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose() { _cerrado = true; Sesion.Cambio -= CambioSesion; _consulta?.Cancel(); _consulta?.Dispose(); }
+}

@@ -1,0 +1,101 @@
+<h1>Problemas y tratamientos</h1>
+<p><a href="/establecimientos">Volver a establecimientos</a></p>
+<p>El período selecciona eventos por su ocurrencia local en America/Montevideo. El corte limita el seguimiento de sus tratamientos y evaluaciones, aunque sean posteriores al período.</p>
+@if (ContextoCorrecto)
+{
+    <p data-testid="empresa-problemas">Empresa: <strong>@Sesion.EmpresaActual!.Nombre</strong></p>
+    <EditForm EditContext="_formulario" OnValidSubmit="ConsultarAsync" @key="_formulario">
+        <DataAnnotationsValidator /><ValidationSummary />
+        <div class="row g-3 mb-3">
+        <div class="col-sm-4"><label for="problemas-desde">Desde</label>
+            <InputDate id="problemas-desde" class="form-control" @bind-Value="_filtros.Desde" />
+            <ValidationMessage For="() => _filtros.Desde" /></div>
+        <div class="col-sm-4"><label for="problemas-hasta">Hasta</label>
+            <InputDate id="problemas-hasta" class="form-control" @bind-Value="_filtros.Hasta" />
+            <ValidationMessage For="() => _filtros.Hasta" /></div>
+        <div class="col-sm-4"><label for="problemas-corte">Fecha de corte</label>
+            <InputDate id="problemas-corte" class="form-control" @bind-Value="_filtros.Corte" />
+            <ValidationMessage For="() => _filtros.Corte" /></div>
+        </div>
+        <button type="submit" class="btn btn-primary" disabled="@_cargando">Consultar</button>
+    </EditForm>
+}
+@if (_aplicada is not null)
+{
+    <div class="row g-3 my-3">
+        <div class="col-sm-8"><label for="problemas-seccion">Sección</label>
+        <select id="problemas-seccion" class="form-select" value="@_seccion" @onchange="SeccionCambiada">
+            <option value="Frecuencias">Frecuencias</option><option value="Tratamientos">Comparación de tratamientos</option>
+            <option value="Tareas" disabled="@(!_grupo.HasValue)">Detalle de tareas del grupo</option>
+        </select></div>
+        <div class="col-sm-4"><label for="problemas-tamano">Filas por página</label>
+        <select id="problemas-tamano" class="form-select" value="@_tamano" @onchange="TamanoCambiado">
+            <option value="5">5</option><option value="25">25</option><option value="50">50</option><option value="100">100</option>
+        </select></div>
+    </div>
+}
+@if (_cargando) { <p role="status">Cargando problemas y tratamientos...</p> }
+else if (_error is not null)
+{
+    <div role="alert" class="alert alert-danger">@_error</div>
+    @if (_aplicada is not null) { <button type="button" class="btn btn-outline-secondary" @onclick="CargarAsync">Volver a consultar el informe</button> }
+}
+else if (_datos is { } d)
+{
+    <p data-testid="contexto-problemas">@Referencia(d.Contexto.Empresa): eventos del @d.Contexto.Desde.ToString("dd/MM/yyyy") al @d.Contexto.Hasta.ToString("dd/MM/yyyy"), con seguimiento hasta el @d.Contexto.Corte.ToString("dd/MM/yyyy") inclusive. Zona: @d.Contexto.ZonaHoraria.</p>
+    <section class="card card-body mb-3" aria-label="Resumen del informe">
+        <h2>Resumen completo de la consulta</h2>
+        <dl>
+            <dt>Eventos registrados</dt><dd data-testid="problemas-eventos">@d.Resumen.Eventos</dd>
+            <dt>Tratamientos realizados</dt><dd data-testid="problemas-tratamientos">@d.Resumen.Tratamientos.Total</dd>
+            <dt>Resueltos</dt><dd>@d.Resumen.Tratamientos.Resueltos</dd>
+            <dt>Parciales</dt><dd>@d.Resumen.Tratamientos.Parciales</dd>
+            <dt>No resueltos</dt><dd>@d.Resumen.Tratamientos.NoResueltos</dd>
+            <dt>No concluyentes</dt><dd data-testid="problemas-no-concluyentes">@d.Resumen.Tratamientos.NoConcluyentes</dd>
+            <dt>Sin evaluar</dt><dd data-testid="problemas-sin-evaluar">@d.Resumen.Tratamientos.SinEvaluar</dd>
+        </dl>
+        <p>Datos de toda la selección devueltos por la API, no solo de esta página. La frecuencia cuenta registros y no demuestra prevalencia. Los resultados comparan registros: no prueban causalidad ni que una dosis funcione mejor.</p>
+    </section>
+    @if (_grupo.HasValue) { <button type="button" class="btn btn-outline-secondary mb-3" @onclick="VolverComparacionAsync">Volver a comparar tratamientos</button> }
+    @if (d.Frecuencias.Count + d.Tratamientos.Count + d.Tareas.Count == 0)
+    { <p role="status">No hay registros en esta página de la sección.</p> }
+    else
+    {
+        <div class="table-responsive"><table class="table table-striped" aria-label="Problemas y tratamientos">
+        @if (d.Seccion == "Frecuencias")
+        {
+            <thead><tr><th>Establecimiento</th><th>Potrero</th><th>Problema</th><th>Categoría</th><th>Eventos registrados</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var f in d.Frecuencias)
+            { <tr><td>@Referencia(f.Establecimiento)</td><td>@Referencia(f.Potrero)</td><td>@Referencia(f.Problema)</td><td>@f.Categoria</td><td>@f.Eventos</td>
+                <td><a href="@($"/empresas/{EmpresaId}/establecimientos/{f.Establecimiento.Id}/potreros/{f.Potrero.Id}")">Ver potrero</a></td></tr> }</tbody>
+        }
+        else if (d.Seccion == "Tratamientos")
+        {
+            <thead><tr><th>Problema</th><th>Tipo de tarea</th><th>Conjunto de insumos</th><th>Tratamientos</th><th>Resuelto</th><th>Parcial</th><th>No resuelto</th><th>No concluyente</th><th>Sin evaluar</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var g in d.Tratamientos)
+            { <tr @key="g.TareaReferenciaId"><td>@Referencia(g.Problema) · @g.Categoria</td><td>@Referencia(g.TipoTarea)</td>
+                <td>@if (g.SinInsumos) { <span>Sin insumos registrados</span> } else { <ul>@foreach (var i in g.Insumos) { <li>@Referencia(i)</li> }</ul> }</td>
+                <td>@g.Resultados.Total</td><td>@g.Resultados.Resueltos</td><td>@g.Resultados.Parciales</td><td>@g.Resultados.NoResueltos</td><td>@g.Resultados.NoConcluyentes</td><td>@g.Resultados.SinEvaluar</td>
+                <td><button type="button" class="btn btn-outline-primary" @onclick="() => VerGrupoAsync(g.TareaReferenciaId)">Ver tareas del grupo</button></td></tr> }</tbody>
+        }
+        else if (d.Seccion == "Tareas")
+        {
+            <thead><tr><th>Tarea y contexto</th><th>Problema y tipo</th><th>Ocurrencia y ejecución</th><th>Insumos utilizados</th><th>Resultado actual</th><th>Tiempo hasta comprobación</th><th>Primera solución confirmada</th><th>Tiempo hasta primera solución</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var t in d.Tareas)
+            { <tr @key="t.Id"><td class="descripcion-tarea">@t.Descripcion<br />@Referencia(t.Contexto.Establecimiento) · @Referencia(t.Contexto.Potrero)<br />Campaña desde @t.Contexto.FechaInicio.ToString("dd/MM/yyyy") @if (!t.Contexto.Activo) { <span>(referencia inactiva)</span> }</td>
+                <td>@Referencia(t.Problema)<br />@Referencia(t.TipoTarea)</td><td>Evento: @FechasEventos.Mostrar(t.Ocurrencia)<br />Trabajo: @FechasEventos.Mostrar(t.Ejecucion)</td>
+                <td>@if (t.Insumos.Count == 0) { <span>Sin insumos registrados</span> } else { <ul>@foreach (var i in t.Insumos) { <li>@Referencia(i.Insumo): @i.Cantidad.ToString("0.###") @i.UnidadMedida</li> }</ul> }</td>
+                <td>@Resultado(t.Evaluacion?.Resultado) @if (t.Evaluacion is { } e) { <br />@FechasEventos.Mostrar(e.Fecha)<br />@Referencia(e.Autor) }</td>
+                <td>@Tiempo(t.SegundosHastaComprobacion)</td>
+                <td>@if (t.PrimeraSolucion is { } primera) { @FechasEventos.Mostrar(primera.Fecha)<br />@Referencia(primera.Autor) } else { <span>Sin solución confirmada</span> }</td>
+                <td>@Tiempo(t.SegundosHastaPrimeraSolucion)</td>
+                <td><a href="@($"{RutaCampania(t)}/tareas/{t.Id}")">Ver tarea</a><br /><a href="@($"{RutaCampania(t)}/eventos/{t.EventoId}")">Ver evento</a><br /><a href="@RutaCampania(t)">Ver campaña</a></td></tr> }</tbody>
+        }
+        </table></div>
+    }
+    <p>Las combinaciones agrupan los mismos IDs de insumos, sin distinguir cantidades u orden. El detalle conserva cantidades y unidades por tarea. Trabajo indica la última jornada activa. Los tiempos hasta la evaluación actual y hasta la primera solución confirmada parten de esa ejecución y se muestran como días.hh:mm:ss a partir de los segundos informados por la API.</p>
+    <p role="status">Página @d.Pagina · @d.Total registros en la sección</p>
+    <button type="button" class="btn btn-outline-primary" disabled="@(d.Pagina <= 1)" @onclick="() => PaginaAsync(_pagina - 1)">Página anterior</button>
+    <button type="button" class="btn btn-outline-primary" disabled="@((long)d.Pagina * d.TamanoPagina >= d.Total || d.Pagina >= 1000000)" @onclick="() => PaginaAsync(_pagina + 1)">Página siguiente</button>
+}
+else if (ContextoCorrecto) { <p role="status">Indicá el período y la fecha de corte y pulsá Consultar.</p> }

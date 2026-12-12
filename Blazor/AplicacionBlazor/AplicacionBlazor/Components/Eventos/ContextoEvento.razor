@@ -1,0 +1,13 @@
+@inject SesionWeb Sesion
+
+<p>Empresa: <strong>@Sesion.EmpresaActual?.Nombre</strong> · Establecimiento: <a href="@RutaEstablecimiento">@Establecimiento.Nombre</a> · Potrero: <a href="@RutaPotrero">@Potrero.Nombre</a> · <a href="@RutaCampania">Campaña iniciada el @Campania.FechaInicio.ToString("dd/MM/yyyy")</a></p>
+
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter, EditorRequired] public EstablecimientoDto Establecimiento { get; set; } = null!;
+    [Parameter, EditorRequired] public PotreroDto Potrero { get; set; } = null!;
+    [Parameter, EditorRequired] public CampaniaDto Campania { get; set; } = null!;
+    private string RutaEstablecimiento => $"/empresas/{EmpresaId}/establecimientos/{Establecimiento.Id}";
+    private string RutaPotrero => $"{RutaEstablecimiento}/potreros/{Potrero.Id}";
+    private string RutaCampania => $"{RutaPotrero}/campanias/{Campania.Id}";
+}

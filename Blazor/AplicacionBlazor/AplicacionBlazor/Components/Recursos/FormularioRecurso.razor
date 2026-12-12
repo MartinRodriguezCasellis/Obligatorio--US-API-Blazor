@@ -1,0 +1,42 @@
+@inject IContratistasApiService Contratistas
+@inject IInsumosApiService Insumos
+@inject IMaquinariasApiService Maquinarias
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body my-3">
+    <h2>@(Original is null ? "Nuevo recurso" : "Editar recurso")</h2>
+    <p>La empresa proviene del contexto y se conserva. La actividad no se modifica en este formulario.</p>
+    @if (Recurso == "insumos") { <p>La unidad es declarada y no se convierte. La API impide cambiarla si el insumo tiene cualquier uso histórico; para otra unidad se registra otro insumo.</p> }
+    @if (Recurso == "contratistas") { <p>Este registro no crea una cuenta de usuario ni credenciales.</p> }
+    <EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync" FormName="recurso" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@(_guardando || _bloqueado)">
+            @if (_datos is DTOs.Contratista.ActualizarContratistaDto contratista)
+            {
+                <div class="mb-3"><label for="recurso-nombre">Nombre o razón social</label><InputText id="recurso-nombre" class="form-control" @bind-Value="contratista.NombreORazonSocial" /><ValidationMessage For="() => contratista.NombreORazonSocial" /></div>
+                <div class="mb-3"><label for="recurso-documento">Documento o RUT (opcional)</label><InputText id="recurso-documento" class="form-control" @bind-Value="contratista.DocumentoORut" /><ValidationMessage For="() => contratista.DocumentoORut" /></div>
+                <div class="mb-3"><label for="recurso-telefono">Teléfono (opcional)</label><InputText id="recurso-telefono" class="form-control" @bind-Value="contratista.Telefono" /><ValidationMessage For="() => contratista.Telefono" /></div>
+            }
+            else if (_datos is DTOs.Insumo.ActualizarInsumoDto insumo)
+            {
+                <div class="mb-3"><label for="recurso-nombre">Nombre</label><InputText id="recurso-nombre" class="form-control" @bind-Value="insumo.Nombre" /><ValidationMessage For="() => insumo.Nombre" /></div>
+                <div class="mb-3"><label for="recurso-unidad">Unidad de medida</label><InputText id="recurso-unidad" class="form-control" @bind-Value="insumo.UnidadMedida" /><ValidationMessage For="() => insumo.UnidadMedida" /></div>
+            }
+            else if (_datos is DTOs.Maquinaria.ActualizarMaquinariaDto maquinaria)
+            {
+                <div class="mb-3"><label for="recurso-nombre">Nombre</label><InputText id="recurso-nombre" class="form-control" @bind-Value="maquinaria.Nombre" /><ValidationMessage For="() => maquinaria.Nombre" /></div>
+                <div class="mb-3"><label for="recurso-identificacion">Identificación (opcional)</label><InputText id="recurso-identificacion" class="form-control" @bind-Value="maquinaria.Identificacion" /><ValidationMessage For="() => maquinaria.Identificacion" /></div>
+            }
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmar)">@(_guardando ? "Guardando recurso..." : "Guardar recurso")</button>
+        </fieldset>
+        <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar formulario")</button>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartarlos?</p><button class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button><button class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div>
+    }
+</section>

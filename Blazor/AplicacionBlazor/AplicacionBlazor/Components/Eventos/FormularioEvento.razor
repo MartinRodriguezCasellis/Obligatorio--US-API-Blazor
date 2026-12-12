@@ -1,0 +1,45 @@
+@inject IEventosApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body" aria-label="Formulario de evento">
+    <p>Ingresá el momento en horario de Uruguay (America/Montevideo). Se guarda con precisión de segundos; la API valida el período de la campaña.</p>
+    <EditForm EditContext="_contexto" OnSubmit="GuardarAsync" FormName="evento" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@_guardando">
+            <div class="mb-3"><label for="tipo-evento">Tipo de evento</label>
+                <InputSelect id="tipo-evento" class="form-select" @bind-Value="_modelo.TipoEventoId">
+                    <option value="0">Seleccioná un tipo de evento</option>
+                    @foreach (var tipo in Tipos) { <option @key="tipo.Id" value="@tipo.Id">@tipo.Nombre · @tipo.Categoria@(!tipo.Activo ? " (tipo histórico inactivo)" : "")</option> }
+                </InputSelect>
+                <ValidationMessage For="() => _modelo.TipoEventoId" />
+            </div>
+            <div class="mb-3"><label for="fecha-evento">Fecha y hora de ocurrencia</label>
+                <InputDate id="fecha-evento" class="form-control" Type="InputDateType.DateTimeLocal" step="1" @bind-Value="_fechaLocal" @bind-Value:after="FechaModificada" />
+                <ValidationMessage For="() => _modelo.FechaHoraOcurrencia" />
+            </div>
+            @if (Desfases.Count > 1)
+            {
+                <div class="mb-3"><label for="hora-repetida">Ocurrencia de la hora repetida</label>
+                    <select id="hora-repetida" class="form-select" value="@_desfaseElegido" @onchange="ElegirDesfase">
+                        <option value="">Seleccioná cuál de las dos horas corresponde</option>
+                        @foreach (var desfase in Desfases) { <option value="@desfase.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)">@FechasEventos.Desfase(desfase)</option> }
+                    </select>
+                    <p class="form-text">Por un cambio histórico de horario, ese momento ocurrió dos veces en Uruguay.</p>
+                </div>
+            }
+            <div class="mb-3"><label for="latitud-evento">Latitud</label><InputNumber id="latitud-evento" class="form-control" step="0.000001" @bind-Value="_modelo.Latitud" /><ValidationMessage For="() => _modelo.Latitud" /></div>
+            <div class="mb-3"><label for="longitud-evento">Longitud</label><InputNumber id="longitud-evento" class="form-control" step="0.000001" @bind-Value="_modelo.Longitud" /><ValidationMessage For="() => _modelo.Longitud" /></div>
+            <div class="mb-3"><label for="descripcion-evento">Descripción</label><InputTextArea id="descripcion-evento" class="form-control" rows="4" @bind-Value="_modelo.Descripcion" /><ValidationMessage For="() => _modelo.Descripcion" /></div>
+            <button class="btn btn-success" type="submit" disabled="@(_guardando || _bloqueado || _confirmar)">@(_guardando ? "Guardando..." : Original is null ? "Guardar evento" : "Guardar corrección")</button>
+            <button class="btn btn-outline-secondary ms-2" type="button" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar formulario")</button>
+        </fieldset>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartar este formulario?</p><button type="button" class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button><button type="button" class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div>
+    }
+</section>

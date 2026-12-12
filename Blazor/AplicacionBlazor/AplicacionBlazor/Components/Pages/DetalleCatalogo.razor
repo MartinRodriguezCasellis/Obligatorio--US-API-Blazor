@@ -1,0 +1,7 @@
+@page "/catalogos/{Catalogo}/{Id:int}"
+<PageTitle>Detalle de catálogo — SIGA</PageTitle>
+<AuthorizeView><Authorized><PanelCatalogo Catalogo="@Catalogo" Id="Id" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code {
+    [Parameter] public string Catalogo { get; set; } = "";
+    [Parameter] public int Id { get; set; }
+}

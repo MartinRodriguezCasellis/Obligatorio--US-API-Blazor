@@ -1,0 +1,23 @@
+﻿@inherits LayoutComponentBase
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4">
+            <CabeceraSesion />
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Se interrumpió la aplicación. Volvé a cargar para iniciar una sesión nueva.
+    <a href="." class="reload">Volver a cargar</a>
+    <span class="dismiss">🗙</span>
+</div>

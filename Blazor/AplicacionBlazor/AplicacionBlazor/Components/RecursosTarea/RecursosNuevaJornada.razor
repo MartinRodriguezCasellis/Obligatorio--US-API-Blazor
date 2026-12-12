@@ -1,0 +1,78 @@
+@inject IInsumosApiService InsumosApi
+@inject IMaquinariasApiService MaquinariasApi
+@implements IAsyncDisposable
+
+<section aria-label="Recursos de esta carga" class="card card-body mb-3">
+    <h2>Recursos de esta carga (opcionales)</h2>
+    <p>Las cantidades de esta carga se suman al total de la tarea al guardar la jornada. La maquinaria se incorpora sin duplicar su uso. No se guardan consumos separados por jornada.</p>
+    @if (_cargando) { <p>Cargando catálogos de la empresa...</p> }
+    else if (_error is not null)
+    { <p role="alert">@_error Podés guardar la jornada sin recursos.</p><button type="button" class="btn btn-outline-secondary" @onclick="CargarAsync">Volver a consultar catálogos</button> }
+    else
+    {
+        @if (_insumos.Count == 0) { <p>No hay insumos activos para nuevas selecciones.</p> }
+        else { <button type="button" class="btn btn-outline-primary mb-2" @onclick="AgregarAsync">Agregar insumo a esta carga</button> }
+        @foreach (var fila in _filas)
+        {
+            var indice = _filas.IndexOf(fila) + 1;
+            <div class="border rounded p-2 mb-2" @key="fila">
+                <label for="@($"carga-insumo-{indice}")">Insumo de la carga @indice</label>
+                <InputSelect id="@($"carga-insumo-{indice}")" class="form-select" @bind-Value="fila.InsumoId" @bind-Value:after="NotificarAsync">
+                    <option value="0">Seleccioná un insumo</option>
+                    @foreach (var i in _insumos) { <option @key="i.Id" value="@i.Id">@i.Nombre (@i.UnidadMedida)</option> }
+                </InputSelect>
+                <ValidationMessage For="() => fila.InsumoId" />
+                <label for="@($"carga-cantidad-{indice}")">Cantidad de la carga @indice</label>
+                <InputNumber id="@($"carga-cantidad-{indice}")" class="form-control" step="0.001" @bind-Value="fila.Cantidad" @bind-Value:after="NotificarAsync" />
+                <span>Unidad: @(_insumos.FirstOrDefault(i => i.Id == fila.InsumoId)?.UnidadMedida ?? "Seleccioná un insumo")</span>
+                <ValidationMessage For="() => fila.Cantidad" />
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => QuitarAsync(fila)">Quitar insumo de la carga @indice</button>
+            </div>
+        }
+        @if (_maquinarias.Count == 0) { <p>No hay maquinaria activa para nuevas selecciones.</p> }
+        else
+        {
+            <p>Maquinaria usada en esta carga:</p>
+            @foreach (var m in _maquinarias)
+            {
+                <div class="form-check" @key="m.Id">
+                    <input class="form-check-input" type="checkbox" id="@($"carga-maquina-{m.Id}")" checked="@_elegidas.Contains(m.Id)" @onchange="e => ElegirAsync(m.Id, e.Value is true)" />
+                    <label class="form-check-label" for="@($"carga-maquina-{m.Id}")">@m.Nombre@(m.Identificacion is null ? "" : $" ({m.Identificacion})")</label>
+                </div>
+            }
+        }
+    }
+</section>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public EventCallback<RecursosSeleccionados> OnCambio { get; set; }
+    private IReadOnlyList<AplicacionBlazor.DTOs.Insumo.InsumoDto> _insumos = [];
+    private IReadOnlyList<AplicacionBlazor.DTOs.Maquinaria.MaquinariaDto> _maquinarias = [];
+    private readonly List<InsumoUtilizadoDto> _filas = [];
+    private readonly HashSet<int> _elegidas = [];
+    private readonly CancellationTokenSource _vida = new();
+    private bool _cargando, _cerrado;
+    private string? _error;
+    protected override Task OnInitializedAsync() => CargarAsync();
+    private async Task CargarAsync()
+    {
+        if (_cargando || _cerrado) return;
+        _cargando = true; _error = null;
+        try
+        {
+            var insumos = InsumosApi.ListarAsync(EmpresaId, _vida.Token);
+            var maquinas = MaquinariasApi.ListarAsync(EmpresaId, _vida.Token);
+            await Task.WhenAll(insumos, maquinas); _vida.Token.ThrowIfCancellationRequested();
+            _insumos = await insumos; _maquinarias = await maquinas;
+        }
+        catch (AplicacionBlazor.Services.ApiException e) { if (!_cerrado) _error = e.Message; }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally { _cargando = false; }
+    }
+    private async Task AgregarAsync() { _filas.Add(new()); await NotificarAsync(); }
+    private async Task QuitarAsync(InsumoUtilizadoDto fila) { _filas.Remove(fila); await NotificarAsync(); }
+    private async Task ElegirAsync(int id, bool elegida) { if (elegida) _elegidas.Add(id); else _elegidas.Remove(id); await NotificarAsync(); }
+    private Task NotificarAsync() => OnCambio.InvokeAsync(new(
+        _filas.Select(i => new InsumoUtilizadoDto { InsumoId = i.InsumoId, Cantidad = i.Cantidad }).ToArray(), _elegidas.Order().ToArray()));
+    public async ValueTask DisposeAsync() { _cerrado = true; await _vida.CancelAsync(); _vida.Dispose(); }
+}

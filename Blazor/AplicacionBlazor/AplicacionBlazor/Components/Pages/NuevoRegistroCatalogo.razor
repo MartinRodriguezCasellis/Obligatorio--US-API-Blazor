@@ -1,0 +1,4 @@
+@page "/catalogos/{Catalogo}/nuevo"
+<PageTitle>Nuevo registro de catálogo — SIGA</PageTitle>
+<AuthorizeView><Authorized><GestionCatalogoPanel Catalogo="@Catalogo" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code { [Parameter] public string Catalogo { get; set; } = ""; }

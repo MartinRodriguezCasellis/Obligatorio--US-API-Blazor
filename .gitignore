@@ -1,0 +1,23 @@
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Node (solo se usa para copiar las librerías del mapa)
+node_modules/
+
+# Configuración local y secretos
+appsettings.Local.json
+.env
+.env.*
+
+# Resultados de pruebas y logs
+*.trx
+TestResults/
+*.log
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

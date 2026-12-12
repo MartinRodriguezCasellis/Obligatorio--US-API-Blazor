@@ -1,0 +1,94 @@
+@inject ICampaniasApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IDisposable
+
+<section class="card card-body" aria-label="Formulario de campaña">
+    <p>Los cultivos son previstos: la campaña puede comenzar durante la preparación del terreno, antes de la siembra. EnCurso no confirma que ya se sembró.</p>
+    <EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync" FormName="campania" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@_guardando">
+            @if (!CampaniaId.HasValue)
+            {
+                <div class="mb-3"><label for="fecha-inicio">Fecha de inicio</label><InputDate id="fecha-inicio" class="form-control" min="1000-01-01" max="9999-12-31" @bind-Value="_apertura.FechaInicio" /><ValidationMessage For="() => _apertura.FechaInicio" /></div>
+                <fieldset class="mb-3"><legend class="fs-5">Cultivos previstos</legend>
+                    @foreach (var cultivo in Cultivos)
+                    { <div><input type="checkbox" id="@($"cultivo-{cultivo.Id}")" checked="@_apertura.CultivoIds.Contains(cultivo.Id)" @onchange="e => Seleccionar(cultivo.Id, e.Value is true)" /><label for="@($"cultivo-{cultivo.Id}")">@cultivo.Nombre</label></div> }
+                </fieldset><ValidationMessage For="() => _apertura.CultivoIds" />
+            }
+            else
+            {
+                <div class="mb-3"><label for="cultivo-agregar">Cultivo previsto</label>
+                <InputSelect id="cultivo-agregar" class="form-select" @bind-Value="_agregado.CultivoId"><option value="0">Seleccioná un cultivo</option>@foreach (var cultivo in Cultivos) { <option value="@cultivo.Id">@cultivo.Nombre</option> }</InputSelect>
+                <ValidationMessage For="() => _agregado.CultivoId" /></div>
+                <p class="form-text">Los cultivos ya registrados no se ofrecen de nuevo, aunque sean históricos. No se pueden quitar ni repetir.</p>
+            }
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmar)">@(_guardando ? "Guardando..." : CampaniaId.HasValue ? "Agregar cultivo" : "Abrir campaña")</button>
+            <button type="button" class="btn btn-outline-secondary ms-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar formulario")</button>
+        </fieldset>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartar este formulario?</p><button type="button" class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button><button type="button" class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div>
+    }
+</section>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int PotreroId { get; set; }
+    [Parameter] public int? CampaniaId { get; set; }
+    [Parameter] public IReadOnlyList<CultivoDto> Cultivos { get; set; } = [];
+    [Parameter] public EventCallback<int> OnGuardado { get; set; }
+    [Parameter] public EventCallback OnCancelar { get; set; }
+    private readonly CrearCampaniaDto _apertura = new();
+    private readonly AgregarCultivoCampaniaDto _agregado = new();
+    private EditContext _contexto = null!;
+    private ValidationMessageStore _errores = null!;
+    private readonly CancellationTokenSource _vida = new();
+    private bool _guardando, _bloqueado, _confirmar, _cerrado;
+    private string? _error;
+    protected override void OnInitialized()
+    {
+        _apertura.PotreroId = PotreroId;
+        _contexto = new(CampaniaId.HasValue ? _agregado : _apertura); _errores = new(_contexto);
+        _contexto.OnFieldChanged += CampoModificado; _contexto.OnValidationRequested += LimpiarErrores;
+    }
+    private void Seleccionar(int id, bool incluir)
+    {
+        if (incluir && !_apertura.CultivoIds.Contains(id)) _apertura.CultivoIds.Add(id);
+        else if (!incluir) _apertura.CultivoIds.Remove(id);
+        _contexto.NotifyFieldChanged(_contexto.Field(nameof(_apertura.CultivoIds)));
+    }
+    private void CampoModificado(object? sender, FieldChangedEventArgs e) { _errores.Clear(e.FieldIdentifier); Edicion.Actualizar(_contexto.IsModified(), _guardando); }
+    private void LimpiarErrores(object? sender, ValidationRequestedEventArgs e) => _errores.Clear();
+    private async Task GuardarAsync()
+    {
+        if (_guardando || _bloqueado || _confirmar) return;
+        if (!Sesion.PuedeGestionarCampanias || Sesion.EmpresaActual?.EmpresaId != EmpresaId) { _error = "El contexto cambió o ya no tenés permiso."; return; }
+        _guardando = true; _error = null; Edicion.Actualizar(_contexto.IsModified(), true);
+        try
+        {
+            int id;
+            if (CampaniaId is { } campania)
+            { await Api.AgregarCultivoAsync(EmpresaId, EstablecimientoId, PotreroId, campania, _agregado, _vida.Token); id = campania; }
+            else { _apertura.PotreroId = PotreroId; id = (await Api.CrearAsync(EmpresaId, EstablecimientoId, _apertura, _vida.Token)).Id; }
+            _contexto.MarkAsUnmodified(); Edicion.Actualizar(false); await OnGuardado.InvokeAsync(id);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            _bloqueado = e.ResultadoIncierto || e.Estado is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound;
+            if (_bloqueado) _error += " Consultá el estado actual antes de volver a intentar; no se repetirá la escritura automáticamente.";
+            foreach (var campo in e.Errores) _errores.Add(_contexto.Field(campo.Key), campo.Value);
+            _contexto.NotifyValidationStateChanged();
+        }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally { _guardando = false; if (!_cerrado) Edicion.Actualizar(_contexto.IsModified()); }
+    }
+    private async Task CancelarAsync() { if (_guardando) return; if (_contexto.IsModified() && !_bloqueado) _confirmar = true; else await DescartarAsync(); }
+    private async Task DescartarAsync() { _contexto.MarkAsUnmodified(); Edicion.Actualizar(false); await OnCancelar.InvokeAsync(); }
+    public void Dispose()
+    { _cerrado = true; _vida.Cancel(); _vida.Dispose(); _contexto.OnFieldChanged -= CampoModificado; _contexto.OnValidationRequested -= LimpiarErrores; Edicion.Actualizar(false); }
+}

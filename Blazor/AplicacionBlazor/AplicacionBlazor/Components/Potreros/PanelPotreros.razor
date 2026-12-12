@@ -1,0 +1,181 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject IEstablecimientosApiService EstablecimientosApi
+@inject IPotrerosApiService Api
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<h1>@(PotreroId.HasValue ? "Detalle de potrero" : "Potreros")</h1>
+<p>
+    <a href="@RutaEstablecimiento">Volver al establecimiento</a>
+    @if (PotreroId.HasValue)
+    {
+        <span> · </span><a href="@RutaListado">Volver a potreros</a>
+    }
+</p>
+@if (_cargando)
+{
+    <p role="status">Cargando potreros...</p>
+}
+else if (_error is not null)
+{
+    <div role="alert" class="alert alert-danger">
+        <p>@_error</p>
+        <button type="button" class="btn btn-outline-danger" @onclick="CargarAsync">@(_consultaTrasBaja ? "Consultar estado" : "Volver a consultar")</button>
+    </div>
+}
+else if (_establecimiento is { } establecimiento)
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual?.Nombre</strong></p>
+    <p>Establecimiento: <strong>@establecimiento.Nombre</strong></p>
+    @if (!establecimiento.Activo)
+    {
+        <p class="alert alert-info">El establecimiento está inactivo. Se conserva su contexto histórico.</p>
+    }
+    @if (_potrero is { } potrero)
+    {
+        <div class="barra-acciones">
+            <a class="btn btn-primary" href="@($"{RutaListado}/{potrero.Id}/campanias")">Ver campañas</a>
+            @if (Sesion.PuedeGestionarPotreros) { <a class="btn btn-outline-primary" href="@($"{RutaListado}/{potrero.Id}/editar")">Editar potrero</a> }
+        </div>
+        <dl>
+            <dt>Nombre</dt><dd>@potrero.Nombre</dd>
+            <dt>Superficie declarada (ha)</dt><dd>@potrero.SuperficieHa.ToString("0.####")</dd>
+            <dt>Actividad</dt><dd>@(potrero.Activo ? "Activo" : "Inactivo")</dd>
+            <dt>Establecimiento</dt><dd>@establecimiento.Nombre</dd>
+        </dl>
+        <MapaPotrero @key="potrero.Id" Geometria="potrero.LimitesGeoJson" />
+        @if (!potrero.Activo)
+        {
+            <p class="alert alert-info">El potrero está inactivo y se conserva para consulta histórica.</p>
+        }
+        else if (Sesion.PuedeGestionarPotreros)
+        {
+            <p class="mt-3"><button type="button" class="btn btn-outline-danger" disabled="@_bajando" @onclick="() => _confirmarBaja = true">Dar de baja potrero</button></p>
+        }
+        @if (_confirmarBaja)
+        {
+            <div role="alert" class="alert alert-warning mt-3">
+                <p>La baja lógica desactiva este potrero y conserva su registro histórico. No modifica ni cierra sus campañas.</p>
+                <button type="button" class="btn btn-danger" disabled="@_bajando" @onclick="DarDeBajaAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja")</button>
+                <button type="button" class="btn btn-secondary" disabled="@_bajando" @onclick="() => _confirmarBaja = false">Cancelar baja</button>
+            </div>
+        }
+    }
+    else if (_lista.Count == 0)
+    {
+        <p role="status">No hay potreros activos en este establecimiento.</p>
+        @if (Sesion.PuedeGestionarPotreros && establecimiento.Activo) { <p><a class="btn btn-primary" href="@($"{RutaListado}/nuevo")">Nuevo potrero</a></p> }
+    }
+    else
+    {
+        @if (Sesion.PuedeGestionarPotreros && establecimiento.Activo) { <p><a class="btn btn-primary" href="@($"{RutaListado}/nuevo")">Nuevo potrero</a></p> }
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <caption>Potreros de @establecimiento.Nombre</caption>
+                <thead><tr><th>Nombre</th><th>Superficie declarada (ha)</th><th>Actividad</th><th>Establecimiento</th></tr></thead>
+                <tbody>
+                    @foreach (var item in _lista)
+                    {
+                        <tr @key="item.Id">
+                            <td><a href="@($"{RutaListado}/{item.Id}")">@item.Nombre</a></td>
+                            <td>@item.SuperficieHa.ToString("0.####")</td>
+                            <td>@(item.Activo ? "Activo" : "Inactivo")</td>
+                            <td>@establecimiento.Nombre</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int? PotreroId { get; set; }
+    private EstablecimientoDto? _establecimiento;
+    private PotreroDto? _potrero;
+    private IReadOnlyList<PotreroDto> _lista = [];
+    private readonly CancellationTokenSource _vida = new();
+    private CancellationTokenSource? _consulta;
+    private bool _cargando;
+    private bool _bajando;
+    private bool _confirmarBaja;
+    private bool _consultaTrasBaja;
+    private bool _cerrado;
+    private string? _error;
+    private string RutaEstablecimiento => $"/empresas/{EmpresaId}/establecimientos/{EstablecimientoId}";
+    private string RutaListado => $"{RutaEstablecimiento}/potreros";
+
+    protected override void OnInitialized() => Sesion.Cambio += CambioSesion;
+    protected override Task OnParametersSetAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _consulta?.Cancel(); _consulta?.Dispose();
+        _consulta = CancellationTokenSource.CreateLinkedTokenSource(_vida.Token);
+        var ct = _consulta.Token;
+        var empresa = EmpresaId; var establecimiento = EstablecimientoId; var potrero = PotreroId;
+        LimpiarDatos(); _error = null; _cargando = true; _consultaTrasBaja = false;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var padre = await EstablecimientosApi.ObtenerAsync(empresa, establecimiento, ct);
+            IReadOnlyList<PotreroDto> lista = [];
+            PotreroDto? dato = null;
+            if (potrero.HasValue) dato = await Api.ObtenerAsync(empresa, establecimiento, potrero.Value, ct);
+            else lista = await Api.ListarAsync(empresa, establecimiento, ct);
+            if (!ct.IsCancellationRequested && Sesion.EmpresaActual?.EmpresaId == empresa)
+            {
+                _establecimiento = padre; _potrero = dato; _lista = lista;
+            }
+        }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+
+    private async Task DarDeBajaAsync()
+    {
+        if (_bajando || !_confirmarBaja || _potrero is not { Activo: true }) return;
+        _bajando = true; _error = null;
+        Edicion.Actualizar(false, true);
+        try
+        {
+            await Api.DarDeBajaAsync(EmpresaId, EstablecimientoId, _potrero.Id, _vida.Token);
+            Edicion.Actualizar(false);
+            Navigation.NavigateTo(RutaListado);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message; _consultaTrasBaja = true;
+            LimpiarDatos();
+        }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally { _bajando = false; if (!_cerrado) Edicion.Actualizar(false); }
+    }
+
+    private void LimpiarDatos() { _establecimiento = null; _potrero = null; _lista = []; _confirmarBaja = false; }
+    private async void CambioSesion()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!_cerrado && Sesion.EmpresaActual?.EmpresaId != EmpresaId)
+                {
+                    _consulta?.Cancel(); LimpiarDatos();
+                    if (Sesion.Autenticada) Navigation.NavigateTo("/establecimientos");
+                }
+            });
+        }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose()
+    {
+        _cerrado = true; Sesion.Cambio -= CambioSesion;
+        _consulta?.Cancel(); _consulta?.Dispose(); _vida.Cancel(); _vida.Dispose();
+        Edicion.Actualizar(false);
+    }
+}

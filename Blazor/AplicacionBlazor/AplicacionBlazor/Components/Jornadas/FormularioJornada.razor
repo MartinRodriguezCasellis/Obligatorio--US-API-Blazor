@@ -1,0 +1,43 @@
+@inject IEjecucionesApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body" aria-label="Formulario de jornada">
+    <p>La tarea viene del contexto. La API identifica quién registra desde su sesión, aunque otra persona haya realizado el trabajo.</p>
+    @if (Original is { Activo: false }) { <p>Corregís una jornada histórica inactiva. Guardar no la reactiva.</p> }
+    <EditForm EditContext="_contexto" OnSubmit="GuardarAsync" FormName="jornada" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary /><NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@(_guardando || _bloqueado)">
+            <div class="mb-3"><label for="jornada-fecha">Fecha y hora del trabajo</label><InputDate id="jornada-fecha" class="form-control" Type="InputDateType.DateTimeLocal" step="1" @bind-Value="_fechaLocal" @bind-Value:after="FechaModificada" /><ValidationMessage For="() => _modelo.FechaHoraRealizacion" /></div>
+            <p class="form-text">Horario de Uruguay (America/Montevideo), precisión de segundos. El día debe pertenecer al período de campaña. Es el momento del trabajo real, no la recepción del registro.</p>
+            @if (Desfases.Count > 1)
+            { <label for="jornada-desfase">Ocurrencia de la hora repetida</label><select id="jornada-desfase" class="form-select" value="@_desfase" @onchange="ElegirDesfase"><option value="">Seleccioná cuál de las dos horas corresponde</option>@foreach (var d in Desfases) { <option value="@d.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)">@FechasEventos.Desfase(d)</option> }</select> }
+            @if (Contratista is { } contratista)
+            { <p>Trabajo del contratista @contratista.NombreORazonSocial. Se envía el ejecutor interno vacío; no se crea una cuenta para el contratista.</p> }
+            else
+            {
+                <div class="mb-3"><label for="jornada-ejecutor">Persona que realizó el trabajo (opcional)</label><InputSelect id="jornada-ejecutor" class="form-select" @bind-Value="_modelo.RealizadaPorId"><option value="">Sin ejecutor interno identificado</option>
+                    @if (HayHistorico) { <option value="@Original!.RealizadaPorId">@Historico (ejecutor original histórico; se conserva)</option> }
+                    @foreach (var persona in Ejecutores) { <option value="@persona.UsuarioId">@persona.NombreCompleto</option> }
+                </InputSelect><ValidationMessage For="() => _modelo.RealizadaPorId" /></div>
+                @if (HayHistorico) { <p>Podés conservar al ejecutor original aunque ya no esté disponible para nuevas selecciones. Elegir otra persona requiere un acceso vigente.</p> }
+                @if (Ejecutores.Count == 0) { <p class="form-text">No hay ejecutores disponibles para una selección nueva. El campo es opcional.</p> }
+            }
+            <div class="mb-3"><label for="jornada-superficie">Superficie trabajada (ha, opcional)</label><InputNumber id="jornada-superficie" class="form-control" step="0.0001" @bind-Value="_modelo.SuperficieTrabajadaHa" /><ValidationMessage For="() => _modelo.SuperficieTrabajadaHa" /></div>
+            <div class="mb-3"><label for="jornada-observaciones">Observaciones (opcional)</label><InputTextArea id="jornada-observaciones" class="form-control" rows="4" @bind-Value="_modelo.Observaciones" /><ValidationMessage For="() => _modelo.Observaciones" /></div>
+            <p class="form-text">Hasta 65535 bytes en UTF-8, sin truncar el texto. Superficie y observaciones pueden quedar vacías.</p>
+            @if (_modelo is CrearEjecucionDto)
+            {
+                <RecursosNuevaJornada EmpresaId="EmpresaId" OnCambio="RecursosModificados" />
+                <ValidationMessage For="() => ((CrearEjecucionDto)_modelo).InsumosUtilizados" />
+                <ValidationMessage For="() => ((CrearEjecucionDto)_modelo).MaquinariaUtilizadaIds" />
+            }
+            else { <p>Corregir esta jornada no modifica los consumos ni la maquinaria acumulados de la tarea.</p> }
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmar)">@(_guardando ? "Guardando jornada..." : Original is null ? "Guardar jornada" : "Guardar corrección de jornada")</button>
+        </fieldset>
+        <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar formulario")</button>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar) { <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartarlos?</p><button class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button><button class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div> }
+</section>

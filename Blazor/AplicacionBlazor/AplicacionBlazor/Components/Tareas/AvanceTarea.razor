@@ -1,0 +1,11 @@
+<section aria-label="Avance declarado de la tarea" class="card card-body mb-3">
+    <h2>Avance declarado</h2>
+    <p>Jornadas activas: <span class="valor-avance">@Valor.JornadasActivas</span></p>
+    <p>Jornadas sin superficie: <span class="valor-avance">@Valor.JornadasSinSuperficie</span></p>
+    <p>Superficie informada (ha): <span class="valor-avance">@Valor.SuperficieInformadaHa.ToString("0.####")</span></p>
+    <p>Superficie total (ha): <span class="valor-avance">@(Valor.SuperficieTotalHa?.ToString("0.####") ?? "Sin total completo: faltan superficies")</span></p>
+    <p class="form-text">Datos devueltos por la API a partir de jornadas activas. No indican cobertura física ni finalizan automáticamente la tarea.</p>
+</section>
+@code {
+    [Parameter, EditorRequired] public AvanceTareaDto Valor { get; set; } = null!;
+}

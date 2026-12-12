@@ -1,0 +1,117 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject IEstablecimientosApiService EstablecimientosApi
+@inject IPotrerosApiService PotrerosApi
+@inject ICampaniasApiService Api
+@inject ICultivosApiService CultivosApi
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<h1>@(CampaniaId.HasValue ? "Detalle de campaña" : "Campañas del potrero")</h1>
+<p><a href="@RutaPotrero">Volver al potrero</a>@if (CampaniaId.HasValue) { <span> · </span><a href="@RutaLista">Volver a campañas</a> }</p>
+@if (_cargando) { <p role="status">Cargando campañas...</p> }
+else if (_error is not null)
+{
+    <div role="alert" class="alert alert-danger"><p>@_error</p><button class="btn btn-outline-danger" @onclick="CargarAsync">Volver a consultar</button></div>
+}
+else if (_establecimiento is { } padre && _potrero is { } potrero)
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual?.Nombre</strong> · Establecimiento: <strong>@padre.Nombre</strong> · Potrero: <strong>@potrero.Nombre</strong></p>
+    @if (!padre.Activo || !potrero.Activo) { <p class="alert alert-info">El contexto está inactivo y se conserva para consulta histórica.</p> }
+    @if (_campania is { } campania)
+    {
+        <div class="barra-acciones">
+            <a class="btn btn-primary" href="@($"{RutaLista}/{campania.Id}/eventos")">Ver eventos</a>
+            <a class="btn btn-primary" href="@($"{RutaLista}/{campania.Id}/tareas")">Ver tareas de la campaña</a>
+            <a class="btn btn-outline-primary" href="@($"{RutaLista}/{campania.Id}/historia")">Ver historia de la campaña</a>
+            <a class="btn btn-outline-primary" href="@($"{RutaLista}/{campania.Id}/costos-produccion")">Ver costos y producción</a>
+        </div>
+        <dl>
+            <dt>Fecha de inicio</dt><dd>@Fecha(campania.FechaInicio)</dd>
+            <dt>Fecha de fin</dt><dd>@Fecha(campania.FechaFin)</dd>
+            <dt>Apertura</dt><dd data-testid="apertura-campania">@(campania.FechaFin.HasValue ? "Cerrada" : "Abierta")</dd>
+            <dt>Actividad</dt><dd>@(campania.Activo ? "Activa" : "Inactiva")</dd>
+        </dl>
+        <h2>Cultivos de la campaña</h2>
+        <p>EnCurso puede indicar un cultivo previsto, todavía sin sembrar.</p>
+        @if (campania.Cultivos.Count == 0) { <p role="status">La campaña no tiene cultivos asociados.</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table table-striped">
+                <thead><tr><th>Cultivo</th><th>Estado</th><th>Fecha de fin</th><th>Observaciones</th><th>Actividad de la asociación</th><th>Acciones</th></tr></thead>
+                <tbody>@foreach (var item in campania.Cultivos)
+                {
+                    var catalogo = _nombres[item.CultivoId];
+                    <tr @key="item.Id"><td>@catalogo.Nombre @if (!catalogo.Activo) { <span>(catálogo inactivo)</span> }</td><td>@item.Estado</td><td>@Fecha(item.FechaFin)</td><td class="descripcion-tarea">@(item.Observaciones ?? "Sin observaciones")</td><td>@(item.Activo ? "Activa" : "Inactiva")</td><td>@if (Sesion.PuedeGestionarCampanias && campania.Activo && campania.FechaFin is null && item.Activo && item.Estado == "EnCurso") { <button class="btn btn-outline-warning" disabled="@(_cultivoPerdida.HasValue || Edicion.Modificada || Edicion.Guardando)" @onclick="() => AbrirPerdida(item.Id)">Declarar pérdida de @catalogo.Nombre</button> }</td></tr>
+                }</tbody>
+            </table></div>
+        }
+        @if (_cultivoPerdida is { } cultivoId)
+        { <AplicacionBlazor.Components.Cosechas.PerdidaCultivo @key="(_version, cultivoId)" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="campania.Id" Cultivo="campania.Cultivos.Single(c => c.Id == cultivoId)" Nombre="@_nombres[campania.Cultivos.Single(c => c.Id == cultivoId).CultivoId].Nombre" OnCambio="CargarAsync" OnCancelar="CerrarPerdida" /> }
+        @if (Sesion.PuedeGestionarCampanias && padre.Activo && potrero.Activo && campania.Activo && campania.FechaFin is null && campania.Cultivos.Any(c => c.Activo && c.Estado == "EnCurso"))
+        { <p><a class="btn btn-primary" href="@($"{RutaLista}/{campania.Id}/cultivos/agregar")">Agregar cultivo previsto</a></p> }
+    }
+    else
+    {
+        @if (Sesion.PuedeGestionarCampanias && padre.Activo && potrero.Activo) { <p><a class="btn btn-primary" href="@($"{RutaLista}/nueva")">Abrir campaña</a></p> }
+        @if (_lista.Count == 0) { <p role="status">No hay campañas activas registradas en este potrero.</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table table-striped"><thead><tr><th>Inicio</th><th>Fin</th><th>Apertura</th><th>Actividad</th></tr></thead>
+            <tbody>@foreach (var item in _lista)
+            { <tr @key="item.Id"><td><a href="@($"{RutaLista}/{item.Id}")">@Fecha(item.FechaInicio)</a></td><td>@Fecha(item.FechaFin)</td><td>@(item.FechaFin.HasValue ? "Cerrada" : "Abierta")</td><td>@(item.Activo ? "Activa" : "Inactiva")</td></tr> }</tbody></table></div>
+        }
+    }
+}
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int PotreroId { get; set; }
+    [Parameter] public int? CampaniaId { get; set; }
+    private EstablecimientoDto? _establecimiento;
+    private PotreroDto? _potrero;
+    private CampaniaDto? _campania;
+    private IReadOnlyList<CampaniaDto> _lista = [];
+    private Dictionary<int, CultivoDto> _nombres = [];
+    private CancellationTokenSource? _consulta;
+    private bool _cargando, _cerrado;
+    private string? _error;
+    private int? _cultivoPerdida;
+    private int _version;
+    private void AbrirPerdida(int id) { if (_cultivoPerdida.HasValue || Edicion.Modificada || Edicion.Guardando || !Sesion.PuedeGestionarCampanias) return; _cultivoPerdida = id; }
+    private void CerrarPerdida() => _cultivoPerdida = null;
+    private string RutaPotrero => $"/empresas/{EmpresaId}/establecimientos/{EstablecimientoId}/potreros/{PotreroId}";
+    private string RutaLista => $"{RutaPotrero}/campanias";
+    private static string Fecha(DateOnly? fecha) => fecha?.ToString("dd/MM/yyyy") ?? "Sin fecha";
+    protected override void OnInitialized() => Sesion.Cambio += CambioSesion;
+    protected override Task OnParametersSetAsync() => CargarAsync();
+    private async Task CargarAsync()
+    {
+        _consulta?.Cancel(); _consulta?.Dispose(); _consulta = new(); var ct = _consulta.Token;
+        var empresa = EmpresaId; var establecimiento = EstablecimientoId; var potrero = PotreroId; var id = CampaniaId;
+        _establecimiento = null; _potrero = null; _campania = null; _lista = []; _nombres = []; _error = null; _cargando = true;
+        _cultivoPerdida = null; _version++;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var padre = await EstablecimientosApi.ObtenerAsync(empresa, establecimiento, ct);
+            var lote = await PotrerosApi.ObtenerAsync(empresa, establecimiento, potrero, ct);
+            var dato = id.HasValue ? await Api.ObtenerAsync(empresa, establecimiento, potrero, id.Value, ct) : null;
+            var lista = id.HasValue ? [] : await Api.ListarAsync(empresa, establecimiento, potrero, ct);
+            var nombres = new Dictionary<int, CultivoDto>();
+            if (dato is not null) foreach (var cultivoId in dato.Cultivos.Select(c => c.CultivoId).Distinct())
+                nombres[cultivoId] = await CultivosApi.ObtenerAsync(cultivoId, ct);
+            if (!ct.IsCancellationRequested && Sesion.EmpresaActual?.EmpresaId == empresa)
+            { _establecimiento = padre; _potrero = lote; _campania = dato; _lista = lista; _nombres = nombres; }
+        }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+    private async void CambioSesion()
+    {
+        try { await InvokeAsync(async () => { if (_cerrado) return; _consulta?.Cancel(); _establecimiento = null; _potrero = null; _campania = null; _lista = []; _nombres = []; _cultivoPerdida = null; if (Sesion.Autenticada && Sesion.EmpresaActual?.EmpresaId != EmpresaId) Navigation.NavigateTo("/establecimientos"); else if (Sesion.Autenticada) await CargarAsync(); StateHasChanged(); }); }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose() { _cerrado = true; Sesion.Cambio -= CambioSesion; _consulta?.Cancel(); _consulta?.Dispose(); }
+}

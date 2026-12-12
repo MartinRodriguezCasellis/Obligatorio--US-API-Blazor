@@ -1,0 +1,98 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<NavigationLock OnBeforeInternalNavigation="AntesDeNavegar" />
+
+@{ var acceso = Sesion.Acceso; }
+@if (Sesion.Autenticada && acceso is not null)
+{
+    <div class="cabecera-sesion">
+        <span>@acceso.Usuario.NombreCompleto</span>
+        @if (acceso.Empresas.Count == 1)
+        {
+            <strong>Empresa: @Sesion.EmpresaActual?.Nombre</strong>
+        }
+        else if (acceso.Empresas.Count > 1)
+        {
+            <label for="empresa-actual">Empresa actual</label>
+            <select @key="_versionSelector" id="empresa-actual" class="@(Sesion.EmpresaActual is null ? "form-select selector-empresa sin-empresa" : "form-select selector-empresa")"
+                    value="@(Sesion.EmpresaActual?.EmpresaId.ToString() ?? "")" @onchange="CambiarEmpresa" disabled="@Edicion.Guardando">
+                <option value="">Seleccioná una empresa</option>
+                @foreach (var empresa in acceso.Empresas)
+                {
+                    <option @key="empresa.EmpresaId" value="@empresa.EmpresaId">@empresa.Nombre</option>
+                }
+            </select>
+        }
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="SolicitarSalida" disabled="@Edicion.Guardando">Cerrar sesión</button>
+    </div>
+    @if (Sesion.Aviso is { } aviso) { <p role="status" class="alert alert-info">@aviso</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning confirmacion-contexto">
+            <p>Hay un formulario modificado. ¿Querés descartar los cambios?</p>
+            <button type="button" class="btn btn-warning" @onclick="Descartar">Descartar cambios</button>
+            <button type="button" class="btn btn-secondary" @onclick="ContinuarEditando">Seguir editando</button>
+        </div>
+    }
+}
+
+@code {
+    private int _versionSelector;
+    private int? _empresaPendiente;
+    private string? _destinoPendiente;
+    private bool _confirmar;
+
+    protected override void OnInitialized() { Sesion.Cambio += Actualizar; Edicion.Cambio += Actualizar; }
+    private void CambiarEmpresa(ChangeEventArgs e)
+    {
+        _versionSelector++;
+        if (!int.TryParse(e.Value?.ToString(), out var id) || id == Sesion.EmpresaActual?.EmpresaId) return;
+        if (Edicion.Guardando) return;
+        _destinoPendiente = null;
+        _empresaPendiente = id;
+        if (Edicion.Modificada) _confirmar = true;
+        else AplicarCambio();
+    }
+    private void SolicitarSalida()
+    {
+        if (Edicion.Guardando) return;
+        _destinoPendiente = null;
+        _empresaPendiente = null;
+        if (Edicion.Modificada) _confirmar = true;
+        else AplicarCambio();
+    }
+    private void Descartar() { if (!Edicion.Guardando) AplicarCambio(); }
+    private void ContinuarEditando() { _confirmar = false; _empresaPendiente = null; _destinoPendiente = null; _versionSelector++; }
+    private Task AntesDeNavegar(LocationChangingContext contexto)
+    {
+        if (!Sesion.Autenticada || (!Edicion.Modificada && !Edicion.Guardando)) return Task.CompletedTask;
+        contexto.PreventNavigation();
+        if (!Edicion.Guardando)
+        {
+            _destinoPendiente = contexto.TargetLocation;
+            _empresaPendiente = null;
+            _confirmar = true;
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
+    }
+    private void AplicarCambio()
+    {
+        _confirmar = false;
+        Edicion.Actualizar(false);
+        if (_destinoPendiente is { } destino) Navigation.NavigateTo(destino);
+        else if (_empresaPendiente is { } empresa) Sesion.SeleccionarEmpresa(empresa);
+        else { Sesion.Cerrar(); Navigation.NavigateTo("/login"); }
+        _empresaPendiente = null;
+        _destinoPendiente = null;
+    }
+    private async void Actualizar()
+    {
+        try { await InvokeAsync(() => { if (!Sesion.Autenticada) _confirmar = false; StateHasChanged(); }); }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose() { Sesion.Cambio -= Actualizar; Edicion.Cambio -= Actualizar; }
+}

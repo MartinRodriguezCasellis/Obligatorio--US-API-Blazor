@@ -1,0 +1,23 @@
+@page "/recursos"
+@inject SesionWeb Sesion
+@implements IAsyncDisposable
+
+<PageTitle>Recursos de empresa</PageTitle>
+<h1>Recursos de empresa</h1>
+<AuthorizeView><Authorized>
+    @if (Sesion.EmpresaActual is { } empresa)
+    {
+        <p>Empresa: <strong>@empresa.Nombre</strong></p>
+        <ul class="tarjetas-indice">
+            <li><a href="@($"/empresas/{empresa.EmpresaId}/recursos/contratistas")">Contratistas</a><small>Empresas o personas que realizan tareas.</small></li>
+            <li><a href="@($"/empresas/{empresa.EmpresaId}/recursos/insumos")">Insumos</a><small>Semillas, fertilizantes y productos usados en las tareas.</small></li>
+            <li><a href="@($"/empresas/{empresa.EmpresaId}/recursos/maquinarias")">Maquinaria</a><small>Equipos utilizados en las tareas.</small></li>
+        </ul>
+    }
+    else { <p role="status">Seleccioná una empresa. Si no tenés empresas disponibles, consultá con un administrador.</p> }
+</Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code {
+    protected override void OnInitialized() => Sesion.Cambio += Cambio;
+    private async void Cambio() { try { await InvokeAsync(StateHasChanged); } catch (Exception e) { await DispatchExceptionAsync(e); } }
+    public ValueTask DisposeAsync() { Sesion.Cambio -= Cambio; return ValueTask.CompletedTask; }
+}

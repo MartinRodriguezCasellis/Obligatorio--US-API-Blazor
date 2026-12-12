@@ -1,0 +1,8 @@
+.formulario-acceso {
+    max-width: 32rem;
+    margin: 2rem auto;
+    padding: 2rem;
+    background-color: #ffffff;
+    border-radius: 28px;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.15), 0 40px 40px rgba(0, 0, 0, 0.04);
+}

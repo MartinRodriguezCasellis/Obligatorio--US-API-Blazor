@@ -1,0 +1,85 @@
+@inject SesionWeb Sesion
+@inject IUsuariosEmpresaApiService Api
+@inject NavigationManager Navigation
+@inject IAuthApiService Auth
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<h1>@(UsuarioId.HasValue ? "Detalle de usuario de empresa" : "Usuarios de empresa")</h1>
+@if (!Sesion.Autenticada) { <IrALogin /> }
+else if (Sesion.EmpresaActual is null)
+{
+    <p role="status" class="alert alert-info">Seleccioná una empresa para consultar sus usuarios. Si no tenés empresas disponibles, consultá con un administrador.</p>
+}
+else
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual.Nombre</strong></p>
+    @if (_cargando) { <p role="status">Cargando usuarios...</p> }
+    else if (_error is not null)
+    {
+        <p role="alert" class="alert alert-danger">@_error</p>
+        <button type="button" class="btn btn-outline-secondary" @onclick="RecargarAsync">Volver a consultar</button>
+        <a href="/usuarios" class="ms-2">Volver a usuarios de la empresa actual</a>
+    }
+    else if (Sesion.PuedeAdministrarUsuariosEmpresa)
+    {
+        @if (_mensaje is not null)
+        {
+            <p role="status" class="alert alert-success">@_mensaje</p>
+            @if (_ultimo is { } resultado) { <a href="@RutaDetalle(resultado.UsuarioId)">Ver detalle del usuario incorporado</a> }
+        }
+        @if (UsuarioId.HasValue && _detalle is { } detalle)
+        {
+            <h2>@detalle.NombreCompleto</h2><p>@detalle.Email</p>
+            <p>Cuenta: <strong>@(detalle.Activo ? "Activa" : "Inactiva")</strong></p>
+            <p>Cuenta, asignación y rol son distintos. Cada asignación se modifica por separado; la cuenta global y los accesos de otras empresas se conservan.</p>
+            <table class="table table-striped">
+                <caption>Accesos de @detalle.NombreCompleto en @Sesion.EmpresaActual.Nombre</caption>
+                <thead><tr><th>Rol</th><th>Asignación</th><th>Actividad del rol</th><th>Acción</th></tr></thead>
+                <tbody>@foreach (var rol in detalle.Roles)
+                {
+                    <tr @key="rol.RolId"><td>@rol.Nombre</td><td>Asignación: @(rol.Activo ? "Activa" : "Inactiva")</td><td>Rol: @(rol.RolActivo ? "Activo" : "Inactivo")</td>
+                        <td><button type="button" class="btn btn-outline-primary btn-sm" disabled="@(Edicion.Guardando || _mostrarRestablecimiento || _asignacionPendiente is not null || !detalle.Activo || !rol.RolActivo || !RolEmpresarial(rol.Nombre))" @onclick="() => SolicitarAsignacion(rol)">@(rol.Activo ? "Inactivar" : "Activar") asignación @rol.Nombre</button></td></tr>
+                }</tbody>
+            </table>
+            @if (!detalle.Activo) { <p class="alert alert-info">La cuenta está inactiva: la API no permite modificar sus asignaciones. Restablecer su contraseña no la reactiva.</p> }
+            @if (detalle.Roles.Any(r => !r.RolActivo)) { <p class="alert alert-info">La API no permite modificar una asignación cuyo rol está inactivo.</p> }
+            @if (_asignacionPendiente is { } asignacion)
+            {
+                <div role="alert" class="alert alert-warning"><p>¿Confirmás @(asignacion.Activo ? "inactivar" : "activar") la asignación @asignacion.Nombre de @detalle.NombreCompleto en @Sesion.EmpresaActual.Nombre? Se conserva la historia; no se modifica la cuenta ni los accesos a otras empresas. La API impide quitar el último AE vigente.</p>
+                    <button type="button" class="btn btn-warning" disabled="@_cambiando" @onclick="ConfirmarAsignacionAsync">@(_cambiando ? "Modificando asignación..." : "Confirmar cambio de asignación")</button>
+                    <button type="button" class="btn btn-secondary" disabled="@_cambiando" @onclick="CancelarAsignacion">Cancelar cambio de asignación</button></div>
+            }
+            @if (Sesion.Acceso is { AdministradorGeneral: true })
+            {
+                @if (_mostrarRestablecimiento)
+                {
+                    <FormularioContrasena @key="_version" Restablecimiento="true" EmpresaId="_empresaCargada!.Value" UsuarioId="detalle.UsuarioId" NombreUsuario="@detalle.NombreCompleto" OnGuardado="RestablecidaAsync" OnCancelar="CerrarFormularioAsync" />
+                }
+                else { <p><button type="button" class="btn btn-outline-primary" disabled="@(Edicion.Guardando || _asignacionPendiente is not null)" @onclick="() => _mostrarRestablecimiento = true">Restablecer contraseña del miembro</button></p> }
+            }
+            <a href="/usuarios">Volver al listado de usuarios</a>
+        }
+        else if (!UsuarioId.HasValue)
+        {
+            @if (_mostrarFormulario)
+            {
+                <FormularioIncorporacion @key="_version" EmpresaId="_empresaCargada!.Value" OnIncorporado="IncorporadoAsync" OnCancelar="CerrarFormularioAsync" />
+            }
+            else { <button type="button" class="btn btn-primary my-3" @onclick="() => _mostrarFormulario = true">Incorporar usuario</button> }
+            @if (_lista.Count == 0) { <p role="status">No hay usuarios incorporados en esta empresa.</p> }
+            else
+            {
+                <div class="table-responsive"><table class="table table-striped">
+                    <caption>Usuarios de @Sesion.EmpresaActual.Nombre</caption>
+                    <thead><tr><th>Nombre</th><th>Email</th><th>Cuenta</th><th>Asignaciones y roles</th></tr></thead>
+                    <tbody>@foreach (var usuario in _lista)
+                    {
+                        <tr @key="usuario.UsuarioId"><td><a href="@RutaDetalle(usuario.UsuarioId)">@usuario.NombreCompleto</a></td><td>@usuario.Email</td><td>Cuenta: @(usuario.Activo ? "Activa" : "Inactiva")</td>
+                            <td>@foreach (var rol in usuario.Roles) { <div @key="rol.RolId">@rol.Nombre · Asignación: @(rol.Activo ? "Activa" : "Inactiva") · Rol: @(rol.RolActivo ? "Activo" : "Inactivo")</div> }</td></tr>
+                    }</tbody>
+                </table></div>
+            }
+        }
+    }
+}

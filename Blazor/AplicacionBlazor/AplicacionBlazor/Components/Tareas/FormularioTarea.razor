@@ -1,0 +1,37 @@
+@inject ITareasApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body" aria-label="Formulario de tarea">
+    <p>La tarea pertenece a esta campaña. El autor lo determina la sesión; no se asigna un trabajador desde este formulario.</p>
+    <EditForm EditContext="_contexto" OnSubmit="GuardarAsync" FormName="tarea" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary /><NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@(_guardando || _bloqueado)">
+            <div class="mb-3"><label for="tarea-tipo">Tipo de tarea</label><InputSelect id="tarea-tipo" class="form-select" @bind-Value="_modelo.TipoTareaId"><option value="0">Seleccioná un tipo de tarea</option>@foreach (var tipo in Tipos) { <option value="@tipo.Id" disabled="@(!tipo.Activo)">@tipo.Nombre · @tipo.Codigo@(!tipo.Activo ? " (inactivo, elegir otro)" : "")</option> }</InputSelect><ValidationMessage For="() => _modelo.TipoTareaId" /></div>
+            @if (!Tipos.Any(t => t.Activo)) { <p role="status">No hay tipos de tarea activos. No se puede guardar una tarea.</p> }
+            <div class="mb-3"><label for="tarea-evento">Evento de origen</label><InputSelect id="tarea-evento" class="form-select" @bind-Value="_modelo.EventoOrigenId" @bind-Value:after="EventoModificado"><option value="">Sin evento</option>@foreach (var evento in Eventos) { <option value="@evento.Id" disabled="@(!evento.Activo)">@PanelTareas.Etiqueta(evento)@(!evento.Activo ? " (inactivo)" : "")</option> }</InputSelect><ValidationMessage For="() => _modelo.EventoOrigenId" /></div>
+            <div class="mb-3"><label for="tarea-contratista">Contratista (opcional)</label><InputSelect id="tarea-contratista" class="form-select" @bind-Value="_modelo.ContratistaId"><option value="">Trabajo interno, sin contratista</option>@foreach (var contratista in Contratistas) { <option value="@contratista.Id" disabled="@(!contratista.Activo)">@contratista.NombreORazonSocial@(!contratista.Activo ? " (inactivo)" : "")</option> }</InputSelect><ValidationMessage For="() => _modelo.ContratistaId" /></div>
+            @if (!Contratistas.Any(c => c.Activo)) { <p class="form-text">No hay contratistas activos en esta empresa. Podés registrar trabajo interno.</p> }
+            @if (_modelo is CrearTareaDto alta)
+            {
+                <div class="mb-3"><label for="tarea-fecha">Fecha y hora de creación original</label><InputDate id="tarea-fecha" class="form-control" Type="InputDateType.DateTimeLocal" step="1" @bind-Value="_fechaLocal" @bind-Value:after="FechaModificada" /><ValidationMessage For="() => alta.FechaHoraCreacion" /></div>
+                <p class="form-text">Horario de Uruguay (America/Montevideo), precisión de segundos. Debe pertenecer al período de la campaña.</p>
+                @if (Desfases.Count > 1)
+                { <label for="tarea-desfase">Ocurrencia de la hora repetida</label><select id="tarea-desfase" class="form-select" value="@_desfase" @onchange="ElegirDesfase"><option value="">Seleccioná cuál de las dos horas corresponde</option>@foreach (var d in Desfases) { <option value="@d.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)">@FechasEventos.Desfase(d)</option> }</select> }
+            }
+            else { <p>Creación original: @FechasEventos.Mostrar(Original!.FechaHoraCreacion). Se conserva al corregir.</p> }
+            <div class="mb-3"><label for="tarea-descripcion">Descripción</label><InputTextArea id="tarea-descripcion" class="form-control" rows="4" @bind-Value="_modelo.Descripcion" /><ValidationMessage For="() => _modelo.Descripcion" /></div>
+            <div class="mb-3"><label for="tarea-superficie">Superficie objetivo (ha, opcional)</label><InputNumber id="tarea-superficie" class="form-control" step="0.0001" @bind-Value="_modelo.SuperficieObjetivoHa" /><ValidationMessage For="() => _modelo.SuperficieObjetivoHa" /></div>
+            @if (_modelo.EventoOrigenId.HasValue) { <div class="mb-3"><label><InputCheckbox @bind-Value="_usarEvento" @bind-Value:after="ModoUbicacion" /> Usar ubicación del evento</label></div> }
+            <p>Ubicación efectiva: @(_usarEvento ? "Evento. Las coordenadas propias quedan vacías y siguen las correcciones del evento." : "Propia. Se guardan las coordenadas indicadas, incluso si hay evento de origen.")</p>
+            <div class="mb-3"><label for="tarea-latitud">Latitud propia</label><InputNumber id="tarea-latitud" class="form-control" step="0.000001" disabled="@_usarEvento" @bind-Value="_modelo.Latitud" /><ValidationMessage For="() => _modelo.Latitud" /></div>
+            <div class="mb-3"><label for="tarea-longitud">Longitud propia</label><InputNumber id="tarea-longitud" class="form-control" step="0.000001" disabled="@_usarEvento" @bind-Value="_modelo.Longitud" /><ValidationMessage For="() => _modelo.Longitud" /></div>
+            <MapaPunto Latitud="@(_usarEvento ? EventoSeleccionado?.Latitud : _modelo.Latitud)" Longitud="@(_usarEvento ? EventoSeleccionado?.Longitud : _modelo.Longitud)" Poligono="Poligono" Editable="@(!_usarEvento && !_guardando && !_bloqueado)" OnSeleccionado="PuntoSeleccionado" />
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmar || !Tipos.Any(t => t.Activo))">@(_guardando ? "Guardando tarea..." : Original is null ? "Guardar tarea" : "Guardar corrección de tarea")</button>
+        </fieldset>
+        <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar formulario")</button>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar) { <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartarlos?</p><button class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button><button class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div> }
+</section>

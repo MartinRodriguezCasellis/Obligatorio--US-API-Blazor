@@ -1,0 +1,89 @@
+@inject IEmpresasApiService Empresas
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+@if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+<EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+    <fieldset disabled="@(_guardando || _bloqueado || _confirmar)">
+        <label for="nombre-empresa">Nombre</label>
+        <InputText id="nombre-empresa" class="form-control" @bind-Value="_datos.Nombre" />
+        <ValidationMessage For="() => _datos.Nombre" />
+        <p>El nombre es obligatorio, admite hasta 150 caracteres y puede coincidir con el de otra empresa.</p>
+        <button class="btn btn-primary" type="submit">@(_guardando ? "Guardando..." : "Guardar empresa")</button>
+    </fieldset>
+    <button type="button" class="btn btn-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar")</button>
+</EditForm>
+@if (_confirmar)
+{
+    <div role="alert" class="alert alert-warning">
+        <p>¿Querés descartar los cambios del formulario?</p>
+        <button class="btn btn-warning" @onclick="DescartarAsync">Descartar cambios del formulario</button>
+        <button class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir con el formulario</button>
+    </div>
+}
+
+@code {
+    [Parameter] public EmpresaDto? Original { get; set; }
+    [Parameter] public EventCallback<int> OnGuardado { get; set; }
+    [Parameter] public EventCallback OnCancelar { get; set; }
+    [Parameter] public EventCallback OnConsultar { get; set; }
+    private DatosEmpresaDto _datos = null!;
+    private EditContext _contexto = null!;
+    private ValidationMessageStore _errores = null!;
+    private readonly CancellationTokenSource _vida = new();
+    private bool _guardando, _bloqueado, _confirmar, _cerrado;
+    private string? _error;
+    protected override void OnInitialized()
+    {
+        _datos = Original is null ? new CrearEmpresaDto() : new ActualizarEmpresaDto { Nombre = Original.Nombre };
+        _contexto = new(_datos); _errores = new(_contexto);
+        _contexto.OnFieldChanged += Modificado;
+        _contexto.OnValidationRequested += Validando;
+    }
+    private void Modificado(object? s, FieldChangedEventArgs e)
+    { _errores.Clear(e.FieldIdentifier); Edicion.Actualizar(_contexto.IsModified(), _guardando); }
+    private void Validando(object? s, ValidationRequestedEventArgs e) => _errores.Clear();
+    private async Task GuardarAsync()
+    {
+        if (_guardando || _bloqueado || _confirmar) return;
+        _guardando = true; _error = null; Edicion.Actualizar(_contexto.IsModified(), true);
+        try
+        {
+            var id = Original?.Id ?? 0;
+            if (_datos is CrearEmpresaDto alta) id = (await Empresas.CrearAsync(alta, _vida.Token)).Id;
+            else await Empresas.ActualizarAsync(id, (ActualizarEmpresaDto)_datos, _vida.Token);
+            _contexto.MarkAsUnmodified(); Edicion.Actualizar(false);
+            await OnGuardado.InvokeAsync(id);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            _bloqueado = e.ResultadoIncierto || e.Estado is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound;
+            if (_bloqueado) _error += " Consultá el estado actual antes de volver a intentar; no se repetirá la escritura automáticamente.";
+            foreach (var campo in e.Errores) _errores.Add(_contexto.Field(campo.Key), campo.Value);
+            _contexto.NotifyValidationStateChanged();
+        }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally { _guardando = false; if (!_cerrado) Edicion.Actualizar(_contexto.IsModified()); }
+    }
+    private async Task CancelarAsync()
+    {
+        if (_guardando) return;
+        if (_contexto.IsModified() && !_bloqueado) _confirmar = true;
+        else await DescartarAsync();
+    }
+    private async Task DescartarAsync()
+    {
+        _contexto.MarkAsUnmodified(); Edicion.Actualizar(false);
+        if (_bloqueado) await OnConsultar.InvokeAsync(); else await OnCancelar.InvokeAsync();
+    }
+    public async ValueTask DisposeAsync()
+    {
+        _cerrado = true; await _vida.CancelAsync(); _vida.Dispose();
+        _contexto.OnFieldChanged -= Modificado; _contexto.OnValidationRequested -= Validando; Edicion.Actualizar(false);
+    }
+}

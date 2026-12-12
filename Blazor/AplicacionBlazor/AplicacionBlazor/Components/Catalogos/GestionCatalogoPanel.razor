@@ -1,0 +1,15 @@
+@inject ICultivosApiService Cultivos
+@inject ITiposEventoApiService TiposEvento
+@inject ITiposTareaApiService TiposTarea
+@inject SesionWeb Sesion
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@(Categoria ? "Corregir categoría" : Id.HasValue ? "Editar nombre" : "Nuevo registro")</h1>
+<p>Catálogo global: @Catalogo. No depende de la empresa seleccionada.</p>
+@if (_cargando) { <p role="status">Cargando formulario...</p> }
+else if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p><a href="@Ruta">Volver al listado</a> }
+else if (Sesion.PuedeGestionarCatalogos)
+{
+    <FormularioCatalogo @key="_version" Catalogo="@Catalogo" Original="_dato" Categoria="Categoria" OnGuardado="Guardado" OnCancelar="Cancelar" />
+}

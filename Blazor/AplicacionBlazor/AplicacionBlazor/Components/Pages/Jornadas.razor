@@ -1,0 +1,11 @@
+@page "/empresas/{EmpresaId:int}/establecimientos/{EstablecimientoId:int}/potreros/{PotreroId:int}/campanias/{CampaniaId:int}/tareas/{TareaId:int}/jornadas"
+
+<PageTitle>Jornadas — SIGA</PageTitle>
+<AuthorizeView><Authorized><PanelJornadas EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" TareaId="TareaId" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int PotreroId { get; set; }
+    [Parameter] public int CampaniaId { get; set; }
+    [Parameter] public int TareaId { get; set; }
+}

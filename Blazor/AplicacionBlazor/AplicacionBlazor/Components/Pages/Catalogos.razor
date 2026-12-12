@@ -1,0 +1,11 @@
+@page "/catalogos"
+<PageTitle>Catálogos — SIGA</PageTitle>
+<AuthorizeView><Authorized>
+    <h1>Catálogos comunes</h1>
+    <p>Son globales y no dependen de la empresa seleccionada. Cualquier cuenta autenticada activa puede consultar; solo AdministradorGeneral administra.</p>
+    <ul class="tarjetas-indice">
+        <li><a href="/catalogos/cultivos">Cultivos</a><small>Cultivos que se asocian a las campañas.</small></li>
+        <li><a href="/catalogos/tipos-evento">Tipos de evento</a><small>Plagas, enfermedades, clima y otros hechos observados.</small></li>
+        <li><a href="/catalogos/tipos-tarea">Tipos de tarea</a><small>Siembra, aplicación, cosecha y demás trabajos.</small></li>
+    </ul>
+</Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>

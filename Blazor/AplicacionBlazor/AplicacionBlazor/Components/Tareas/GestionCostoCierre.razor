@@ -1,0 +1,57 @@
+@inject ITareasApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body mb-3" aria-label="Costo y cierre de tarea">
+    <h2>Costo y cierre de tarea</h2>
+    <p>El costo es un importe total declarado en UYU; no se calcula desde los recursos. Guardarlo y cerrar la tarea son operaciones separadas.</p>
+    @if (Gestion)
+    {
+        <p><button class="btn btn-outline-primary" disabled="@Ocupada" @onclick='() => AbrirAsync("costo")'>Informar o corregir costo</button>
+        @if (Tarea.TipoTareaCodigo != "COSECHA")
+        { <button class="btn btn-success" disabled="@(Ocupada || !PuedeFinalizar)" @onclick='() => AbrirAsync("finalizar")'>Finalizar tarea</button> }
+        <button class="btn btn-outline-danger" disabled="@(Ocupada || Tarea.CostoTotal is null)" @onclick='() => AbrirAsync("cancelar")'>Cancelar tarea</button></p>
+        @if (Tarea.CostoTotal is null) { <p>Para finalizar o cancelar primero debés guardar un costo conocido. $ 0 es válido; vacío significa Sin informar.</p> }
+        @if (Tarea.TipoTareaCodigo == "COSECHA") { <p>La finalización de cosecha utiliza el flujo específico del detalle de cosecha de esta pantalla. La API evalúa si admite una cancelación simple.</p> }
+        else if (Tarea.Estado != "EnCurso" || Tarea.Avance.JornadasActivas == 0) { <p>Finalizar requiere tarea EnCurso y al menos una jornada activa.</p> }
+    }
+    else { <p>Consulta: informar costo o cerrar requiere AG/AE/IA autorizado, tarea activa Pendiente o EnCurso y campaña activa y abierta. Una tarea cerrada no se reabre ni admite edición ordinaria.</p> }
+
+    @if (_edicion is not null)
+    {
+        <EditForm EditContext="_edicion" OnSubmit="PrepararAsync" FormName="costo-cierre-tarea" novalidate>
+            <DataAnnotationsValidator /><ValidationSummary />
+            <NavigationLock ConfirmExternalNavigation="@_edicion.IsModified()" />
+            <fieldset disabled="@(_guardando || _bloqueado || _confirmar)">
+                @if (_modo == "costo")
+                {
+                    <label for="costo-total">Costo total declarado (UYU)</label>
+                    <InputNumber id="costo-total" class="form-control" step="0.01" @bind-Value="_costo.CostoTotal" />
+                    <ValidationMessage For="() => _costo.CostoTotal" />
+                    <p>Dejá vacío para Sin informar; escribí 0 si el costo conocido es cero. Se guarda el total deseado, sin sumar ni modificar los consumos.</p>
+                }
+                else
+                {
+                    <label for="motivo-cancelacion">Motivo de cancelación</label>
+                    <InputTextArea id="motivo-cancelacion" class="form-control" rows="4" @bind-Value="_cancelacion.Motivo" />
+                    <ValidationMessage For="() => _cancelacion.Motivo" />
+                    <p>La API conservará la descripción original y agregará este motivo. El texto completo debe caber en 65535 bytes UTF-8, sin truncarlo.</p>
+                }
+                <button type="submit" class="btn btn-primary" disabled="@(_descartar || _guardando || _bloqueado)">@(_guardando ? "Guardando costo..." : _modo == "costo" ? "Guardar costo" : "Revisar cancelación")</button>
+            </fieldset>
+            <button type="button" class="btn btn-secondary" disabled="@_guardando" @onclick="CancelarEdicionAsync">Volver sin guardar</button>
+        </EditForm>
+    }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning">
+            @if (_modo == "finalizar") { <p>¿Confirmás finalizar la tarea? La API registrará Realizada, quién confirmó y cuándo. No se guardará un costo adicional ni se ajustarán los recursos.</p> }
+            else { <p>¿Confirmás cancelar la tarea? Conserva la tarea, el trabajo previo, jornadas, insumos, maquinaria y costo. No equivale a dar de baja ni a finalizar.</p><p class="motivo-a-confirmar">@_cancelacion.Motivo</p> }
+            <button class="btn btn-danger" disabled="@(_guardando || _bloqueado)" @onclick="GuardarAsync">@(_guardando ? "Confirmando cierre..." : _modo == "finalizar" ? "Confirmar finalización de tarea" : "Confirmar cancelación de tarea")</button>
+            <button class="btn btn-secondary" disabled="@_guardando" @onclick="VolverAsync">@(_modo == "finalizar" ? "No finalizar" : "Volver al motivo")</button>
+        </div>
+    }
+    @if (_descartar) { <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartarlos?</p><button class="btn btn-warning" @onclick="CerrarAsync">Descartar costo o motivo</button><button class="btn btn-secondary" @onclick="() => _descartar = false">Seguir editando costo o motivo</button></div> }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p><button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ConsultarAsync">Consultar detalle actual</button> }
+</section>

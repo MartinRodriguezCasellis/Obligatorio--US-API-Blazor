@@ -1,0 +1,42 @@
+@inject ICultivosApiService Cultivos
+@inject ITiposEventoApiService TiposEvento
+@inject ITiposTareaApiService TiposTarea
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body">
+    @if (Original is { } dato) { <p>Registro: <strong>@dato.Nombre</strong> · @(dato.Activo ? "Activo" : "Inactivo")</p> }
+    @if (Categoria) { <p>La API solo permite corregir la categoría si ningún evento, activo o inactivo, usó este tipo. El nombre y la actividad se conservan.</p> }
+    <EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync" FormName="catalogo" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@_guardando">
+            @if (!Categoria)
+            {
+                <div class="mb-3"><label for="nombre-catalogo">Nombre</label><InputText id="nombre-catalogo" class="form-control" @bind-Value="_nombre.Nombre" /><ValidationMessage For="() => _nombre.Nombre" /></div>
+            }
+            @if (_nombre is AplicacionBlazor.DTOs.TipoTarea.CrearTipoTareaDto tarea && !Categoria)
+            {
+                <div class="mb-3"><label for="codigo-catalogo">Código</label><InputText id="codigo-catalogo" class="form-control" @bind-Value="tarea.Codigo" /><ValidationMessage For="() => tarea.Codigo" /><p class="form-text">El código es estable y no podrá editarse. COSECHA identifica ese caso especial; no se asigna automáticamente.</p></div>
+            }
+            @if (_nombre is AplicacionBlazor.DTOs.TipoEvento.CrearTipoEventoDto evento && !Categoria)
+            {
+                <div class="mb-3"><label for="categoria-catalogo">Categoría</label><InputSelect id="categoria-catalogo" class="form-select" @bind-Value="evento.Categoria"><option value="">Seleccioná una categoría</option>@foreach (var c in Categorias) { <option value="@c">@c</option> }</InputSelect><ValidationMessage For="() => evento.Categoria" /></div>
+            }
+            @if (Categoria)
+            {
+                <div class="mb-3"><label for="categoria-catalogo">Categoría</label><InputSelect id="categoria-catalogo" class="form-select" @bind-Value="_categoria.Categoria"><option value="">Seleccioná una categoría</option>@foreach (var c in Categorias) { <option value="@c">@c</option> }</InputSelect><ValidationMessage For="() => _categoria.Categoria" /></div>
+            }
+            @if (Original?.Codigo is { } codigo) { <p>Código estable: <strong>@codigo</strong>. Solo se modifica el nombre.</p> }
+            @if (Original?.Categoria is { } categoria && !Categoria) { <p>Categoría: <strong>@categoria</strong>. Su corrección utiliza una acción separada.</p> }
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmar)">@(_guardando ? "Guardando..." : "Guardar registro")</button>
+            <button type="button" class="btn btn-outline-secondary ms-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar formulario")</button>
+        </fieldset>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartar este formulario?</p><button class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button><button class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div>
+    }
+</section>

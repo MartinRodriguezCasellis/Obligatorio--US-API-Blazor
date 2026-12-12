@@ -1,0 +1,7 @@
+@page "/empresas/{EmpresaId:int}/usuarios/{UsuarioId:int}"
+<PageTitle>Detalle de usuario — SIGA</PageTitle>
+<AuthorizeView><Authorized><PanelUsuariosEmpresa EmpresaId="EmpresaId" UsuarioId="UsuarioId" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int UsuarioId { get; set; }
+}

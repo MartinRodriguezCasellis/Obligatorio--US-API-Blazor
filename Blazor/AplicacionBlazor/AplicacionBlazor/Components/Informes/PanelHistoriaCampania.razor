@@ -1,0 +1,67 @@
+@using AplicacionBlazor.DTOs.Informe
+<h1>Historia de campaña</h1>
+<p><a href="@RutaCampania">Volver a la campaña</a></p>
+<p>Los nombres son los actuales. Los hechos invalidados y las referencias inactivas se identifican por separado.</p>
+<div class="row g-3 align-items-end mb-3">
+    <div class="col-sm-5"><label for="historia-seccion">Sección</label>
+    <select id="historia-seccion" class="form-select" value="@_seccion" @onchange="SeccionCambiada">
+        <option value="Eventos">Eventos</option><option value="Tareas">Tareas</option><option value="Jornadas">Jornadas</option><option value="Insumos">Insumos</option><option value="Maquinarias">Maquinaria</option>
+    </select></div>
+    <div class="col-sm-3"><label for="historia-tamano">Filas por página</label>
+    <select id="historia-tamano" class="form-select" value="@_tamano" @onchange="TamanoCambiado">
+        <option value="5">5</option><option value="25">25</option><option value="50">50</option><option value="100">100</option>
+    </select></div>
+    <div class="col-sm-4"><label><input type="checkbox" checked="@_incluirInvalidados" @onchange="ActividadCambiada" /> Mostrar hechos invalidados</label></div>
+</div>
+@if (_eventoId.HasValue || _tareaId.HasValue)
+{
+    <p>Evento seleccionado: @(_eventoNombre ?? "Todos") · Tarea seleccionada: @(_tareaNombre ?? "Todas")
+        <button class="btn btn-outline-secondary" @onclick="QuitarFiltros">Quitar filtros de evento y tarea</button></p>
+}
+@if (_cargando) { <p role="status">Cargando historia...</p> }
+else if (_error is not null)
+{ <div class="alert alert-danger" role="alert">@_error</div><button class="btn btn-outline-secondary" @onclick="CargarAsync">Volver a consultar historia</button> }
+else if (_historia is { } h)
+{
+    <p data-testid="contexto-historia">Empresa: <strong>@Referencia(h.Contexto.Empresa)</strong> · Establecimiento: <strong>@Referencia(h.Contexto.Establecimiento)</strong> · Potrero: <strong>@Referencia(h.Contexto.Potrero)</strong> · Campaña desde @h.Contexto.FechaInicio.ToString("dd/MM/yyyy") hasta @(h.Contexto.FechaFin?.ToString("dd/MM/yyyy") ?? "Sin fecha de fin") · @(h.Contexto.Activo ? "Activa" : "Inactiva")</p>
+    <p>Los insumos y la maquinaria son totales por tarea, no consumos de cada jornada.</p>
+    @if (h.Total == 0) { <p role="status">No hay registros para esta sección y estos filtros.</p> }
+    else
+    {
+        <div class="table-responsive"><table class="table table-striped" aria-label="Historia de campaña">
+        @if (h.Seccion == "Eventos")
+        {
+            <thead><tr><th>Fecha</th><th>Tipo y categoría</th><th>Autor</th><th>Descripción</th><th>Actividad del hecho</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var e in h.Eventos)
+            { <tr @key="e.Id"><td>@FechasEventos.Mostrar(e.FechaHoraOcurrencia)</td><td>@Referencia(e.Tipo) · @e.Categoria</td><td>@Referencia(e.Autor)</td><td class="descripcion-tarea">@e.Descripcion</td><td>@Actividad(e.Activo)</td><td><a href="@($"{RutaCampania}/eventos/{e.Id}")">Ver evento</a> <button class="btn btn-link" @onclick="() => FiltrarEvento(e)">Ver tareas de este evento</button></td></tr> }</tbody>
+        }
+        else if (h.Seccion == "Tareas")
+        {
+            <thead><tr><th>Tarea y fecha</th><th>Estado</th><th>Autor y contratista</th><th>Origen</th><th>Actividad del hecho</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var t in h.Tareas)
+            { <tr @key="t.Id"><td>@Referencia(t.Tipo) · @FechasEventos.Mostrar(t.FechaHoraCreacion)<p class="descripcion-tarea">@t.Descripcion</p></td><td>@t.Estado</td><td>@Referencia(t.Autor)<p>@(t.Contratista is null ? "Sin contratista" : Referencia(t.Contratista))</p></td><td>@if (t.EventoOrigenId.HasValue) { <a href="@($"{RutaCampania}/eventos/{t.EventoOrigenId}")">Ver evento de origen</a> @if (t.EventoActivo == false) { <span>(evento invalidado)</span> } } else { <span>Tarea independiente</span> }</td><td>@Actividad(t.Activo)</td><td><a href="@($"{RutaCampania}/tareas/{t.Id}")">Ver tarea</a> <button class="btn btn-link" @onclick="() => FiltrarTarea(t)">Ver jornadas y recursos de esta tarea</button></td></tr> }</tbody>
+        }
+        else if (h.Seccion == "Jornadas")
+        {
+            <thead><tr><th>Fecha</th><th>Registrada por</th><th>Realizada por</th><th>Superficie (ha)</th><th>Observaciones</th><th>Actividad</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var j in h.Jornadas)
+            { <tr @key="j.Id"><td>@FechasEventos.Mostrar(j.FechaHoraRealizacion)</td><td>@Referencia(j.RegistradaPor)</td><td>@(j.RealizadaPor is null ? "Sin ejecutor interno informado" : Referencia(j.RealizadaPor))</td><td>@(j.SuperficieTrabajadaHa?.ToString("0.####") ?? "Sin informar")</td><td class="descripcion-tarea">@(j.Observaciones ?? "Sin observaciones")</td><td>@Actividad(j.Activo) @if (!j.TareaActiva) { <span>· tarea invalidada</span> }</td><td><a href="@($"{RutaCampania}/tareas/{j.TareaId}/jornadas/{j.Id}")">Ver jornada</a> · <a href="@($"{RutaCampania}/tareas/{j.TareaId}")">Ver tarea</a></td></tr> }</tbody>
+        }
+        else if (h.Seccion == "Insumos")
+        {
+            <thead><tr><th>Insumo</th><th>Cantidad total</th><th>Unidad</th><th>Actividad</th><th>Tarea</th></tr></thead>
+            <tbody>@foreach (var i in h.Insumos)
+            { <tr @key="(i.TareaId, i.Insumo.Id)"><td>@Referencia(i.Insumo)</td><td>@i.Cantidad.ToString("0.###")</td><td>@i.UnidadMedida</td><td>@Actividad(i.Activo) @if (!i.TareaActiva) { <span>· tarea invalidada</span> }</td><td><a href="@($"{RutaCampania}/tareas/{i.TareaId}")">Ver tarea</a></td></tr> }</tbody>
+        }
+        else if (h.Seccion == "Maquinarias")
+        {
+            <thead><tr><th>Maquinaria</th><th>Actividad</th><th>Tarea</th></tr></thead>
+            <tbody>@foreach (var m in h.Maquinarias)
+            { <tr @key="(m.TareaId, m.Maquinaria.Id)"><td>@Referencia(m.Maquinaria)</td><td>@Actividad(m.Activo) @if (!m.TareaActiva) { <span>· tarea invalidada</span> }</td><td><a href="@($"{RutaCampania}/tareas/{m.TareaId}")">Ver tarea</a></td></tr> }</tbody>
+        }
+        </table></div>
+    }
+    <p role="status">Página @h.Pagina · @h.Total registros</p>
+    <button class="btn btn-outline-primary" disabled="@(h.Pagina <= 1)" @onclick="() => PaginaAsync(_pagina - 1)">Página anterior</button>
+    <button class="btn btn-outline-primary" disabled="@((long)h.Pagina * h.TamanoPagina >= h.Total || h.Pagina >= 1000000)" @onclick="() => PaginaAsync(_pagina + 1)">Página siguiente</button>
+}

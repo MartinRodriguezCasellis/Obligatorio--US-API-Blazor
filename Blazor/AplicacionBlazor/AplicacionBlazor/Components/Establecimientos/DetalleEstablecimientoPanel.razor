@@ -1,0 +1,149 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject IEstablecimientosApiService Api
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<h1>Detalle de establecimiento</h1>
+<p><a href="/establecimientos">Volver al listado</a></p>
+@if (_cargando)
+{
+    <p role="status">Cargando establecimiento...</p>
+}
+else if (_error is not null)
+{
+    <div role="alert" class="alert alert-danger">
+        <p>@_error</p>
+        @if (_bajaIncierta)
+        {
+            <button type="button" class="btn btn-outline-danger" @onclick="CargarAsync">Consultar estado</button>
+        }
+    </div>
+}
+@if (_datos is { } datos && !_cargando)
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual?.Nombre</strong></p>
+    <p>Actividad: <strong>@(datos.Activo ? "Activo" : "Inactivo")</strong></p>
+    @if (Editando)
+    {
+        <FormularioEstablecimiento @key="datos.Id" EmpresaId="EmpresaId" Inicial="datos" OnActualizado="VolverAlDetalle" OnCancelar="VolverAlDetalle" />
+    }
+    else
+    {
+        <div class="barra-acciones">
+            <a class="btn btn-primary" href="@($"{RutaDetalle}/potreros")">Ver potreros</a>
+            @if (!_bajaIncierta && !_mostrarResponsables) { <button class="btn btn-outline-primary" disabled="@_bajando" @onclick="() => _mostrarResponsables = true">Ver responsables</button> }
+            @if (Sesion.PuedeGestionarEstablecimientos && !_bajaIncierta) { <a class="btn btn-outline-primary" href="@($"{RutaDetalle}/editar")">Editar establecimiento</a> }
+        </div>
+        <dl>
+            <dt>Nombre</dt><dd>@datos.Nombre</dd>
+            <dt>Ubicación</dt><dd>@datos.Ubicacion</dd>
+            <dt>Superficie (ha)</dt><dd>@datos.SuperficieHa.ToString("0.####")</dd>
+            <dt>Latitud</dt><dd>@(datos.Latitud?.ToString("0.######") ?? "Sin informar")</dd>
+            <dt>Longitud</dt><dd>@(datos.Longitud?.ToString("0.######") ?? "Sin informar")</dd>
+        </dl>
+        @if (!datos.Activo) { <p class="alert alert-info">El establecimiento está inactivo y se conserva para consulta histórica.</p> }
+        @if (!_bajaIncierta && _mostrarResponsables) { <PanelResponsables EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" EstablecimientoActivo="datos.Activo" /> }
+        @if (Sesion.PuedeGestionarEstablecimientos && !_bajaIncierta && datos.Activo)
+        {
+            <p class="mt-3"><button type="button" class="btn btn-outline-danger" disabled="@(_bajando || Edicion.Modificada || Edicion.Guardando)" @onclick="() => _confirmarBaja = true">Dar de baja</button></p>
+        }
+        @if (_confirmarBaja && !_bajaIncierta)
+        {
+            <div role="alert" class="alert alert-warning mt-3">
+                <p>La baja lógica desactiva este establecimiento y conserva su registro histórico. No modifica potreros ni campañas.</p>
+                <button type="button" class="btn btn-danger" disabled="@(_bajando || Edicion.Modificada || Edicion.Guardando)" @onclick="DarDeBajaAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja")</button>
+                <button type="button" class="btn btn-secondary" disabled="@_bajando" @onclick="() => _confirmarBaja = false">Cancelar baja</button>
+            </div>
+        }
+    }
+}
+
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public bool Editando { get; set; }
+    private EstablecimientoDto? _datos;
+    private CancellationTokenSource? _consulta;
+    private readonly CancellationTokenSource _vida = new();
+    private bool _cargando;
+    private bool _confirmarBaja;
+    private bool _bajando;
+    private bool _bajaIncierta;
+    private bool _cerrado;
+    private bool _mostrarResponsables;
+    private string? _error;
+    private string RutaDetalle => $"/empresas/{EmpresaId}/establecimientos/{EstablecimientoId}";
+
+    protected override void OnInitialized() { Sesion.Cambio += CambioSesion; Edicion.Cambio += CambioEdicion; }
+    protected override Task OnParametersSetAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _consulta?.Cancel(); _consulta?.Dispose();
+        _consulta = CancellationTokenSource.CreateLinkedTokenSource(_vida.Token);
+        var ct = _consulta.Token;
+        _datos = null; _error = null; _cargando = true; _confirmarBaja = false; _bajaIncierta = false; _mostrarResponsables = false;
+        var empresa = EmpresaId; var id = EstablecimientoId;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            if (Editando && !Sesion.PuedeGestionarEstablecimientos)
+                throw new ApiException("No tenés permiso para editar este establecimiento.", System.Net.HttpStatusCode.Forbidden);
+            var datos = await Api.ObtenerAsync(empresa, id, ct);
+            if (!ct.IsCancellationRequested && empresa == Sesion.EmpresaActual?.EmpresaId) _datos = datos;
+        }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+
+    private async Task DarDeBajaAsync()
+    {
+        if (_bajando || Edicion.Guardando || Edicion.Modificada || !_confirmarBaja || _bajaIncierta || _datos is null) return;
+        _bajando = true; _error = null;
+        Edicion.Actualizar(false, true);
+        try
+        {
+            await Api.DarDeBajaAsync(EmpresaId, EstablecimientoId, _vida.Token);
+            Edicion.Actualizar(false);
+            Navigation.NavigateTo("/establecimientos");
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message; _bajaIncierta = e.ResultadoIncierto;
+            _confirmarBaja = false;
+            if (_bajaIncierta || e.Estado is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden) _datos = null;
+        }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally { _bajando = false; if (!_cerrado) Edicion.Actualizar(false); }
+    }
+
+    private void VolverAlDetalle() => Navigation.NavigateTo(RutaDetalle);
+    private async void CambioEdicion()
+    {
+        try { await InvokeAsync(() => { if (!_cerrado) StateHasChanged(); }); }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    private async void CambioSesion()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!_cerrado && Sesion.EmpresaActual?.EmpresaId != EmpresaId)
+                {
+                    _consulta?.Cancel(); _datos = null;
+                    if (Sesion.Autenticada) Navigation.NavigateTo("/establecimientos");
+                }
+            });
+        }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose()
+    {
+        _cerrado = true; Sesion.Cambio -= CambioSesion; Edicion.Cambio -= CambioEdicion;
+        _consulta?.Cancel(); _consulta?.Dispose(); _vida.Cancel(); _vida.Dispose();
+        Edicion.Actualizar(false);
+    }
+}

@@ -1,0 +1,40 @@
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptions<OpcionesMapa> Opciones
+@implements IAsyncDisposable
+
+<div class="mapa-potrero" @ref="_elemento" role="region" aria-label="Mapa del potrero"></div>
+@if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+@if (_sinFondo) { <p role="status" class="alert alert-warning aviso-fondo">No se pudo cargar el fondo. El polígono y el formulario siguen disponibles.</p> }
+@if (Editable) { <p class="form-text">Dibujá un polígono y cerralo pulsando el primer vértice. Para corregirlo, usá Editar vértices. La superficie se declara en el formulario.</p> }
+
+@code {
+    [Parameter] public JsonElement? Geometria { get; set; }
+    [Parameter] public bool Editable { get; set; }
+    [Parameter] public EventCallback OnModificado { get; set; }
+    private ElementReference _elemento;
+    private MapaPotreroInterop? _interop;
+    private DotNetObjectReference<MapaPotrero>? _referencia;
+    private bool _cerrado;
+    private bool _sinFondo;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _cerrado) return;
+        _interop = new(JS); _referencia = DotNetObjectReference.Create(this);
+        try { await _interop.InicializarAsync(_elemento, Geometria, Editable, Opciones.Value, _referencia); }
+        catch (JSException) { if (!_cerrado) { _error = "No se pudo iniciar el mapa. Volvé a abrir esta pantalla para intentarlo de nuevo."; await InvokeAsync(StateHasChanged); } }
+    }
+    [JSInvokable]
+    public async Task NotificarCambio() { if (!_cerrado) await InvokeAsync(() => OnModificado.InvokeAsync()); }
+    [JSInvokable]
+    public async Task NotificarFondoNoDisponible() { if (!_cerrado) await InvokeAsync(() => { _sinFondo = true; StateHasChanged(); }); }
+    public Task<EstadoMapa> LeerYBloquearAsync() => _interop?.LeerYBloquearAsync() ?? Task.FromResult(new EstadoMapa(null, false, false));
+    public Task DesbloquearAsync() => _cerrado ? Task.CompletedTask : _interop?.DesbloquearAsync() ?? Task.CompletedTask;
+    public async ValueTask DisposeAsync()
+    {
+        _cerrado = true;
+        if (_interop is not null) await _interop.DisposeAsync();
+        _referencia?.Dispose();
+    }
+}

@@ -1,0 +1,64 @@
+@using AplicacionBlazor.DTOs.Cosecha
+@inject ICosechasApiService Api
+@inject ICultivosApiService Cultivos
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body my-3" aria-label="Cosecha de la tarea">
+    <h2>Cosecha de la tarea</h2>
+    <p>Guardar el detalle y confirmar la cosecha son operaciones separadas. La superficie es la efectivamente cosechada; no se calcula desde el potrero ni desde las jornadas.</p>
+    @if (_cargando) { <p role="status">Cargando cosecha...</p> }
+    else if (_errorCarga is not null)
+    {
+        <p role="alert" class="alert alert-danger">@_errorCarga</p>
+        <button class="btn btn-outline-primary" disabled="@Ocupada" @onclick="ConsultarAsync">Consultar cosecha actual</button>
+    }
+    else
+    {
+        @if (_detalle is { } detalle)
+        {
+            var cultivo = Campania.Cultivos.Single(c => c.Id == detalle.CampaniaCultivoId);
+            <dl data-testid="detalle-cosecha"><dt>Cultivo de la campaña</dt><dd>@Nombre(cultivo.Id) · @cultivo.Estado @if (!cultivo.Activo) { <span>(asociación inactiva)</span> }</dd><dt>Producción (kg)</dt><dd data-testid="produccion-cosecha">@detalle.ProduccionKg.ToString("0.###")</dd><dt>Superficie cosechada (ha)</dt><dd data-testid="superficie-cosecha">@detalle.SuperficieCosechadaHa.ToString("0.####")</dd><dt>Destino</dt><dd data-testid="destino-cosecha">@detalle.Destino</dd><dt>Fecha de fin del cultivo</dt><dd>@(cultivo.FechaFin?.ToString("dd/MM/yyyy") ?? "Sin fecha")</dd><dt>Observaciones del cultivo</dt><dd class="descripcion-tarea">@(cultivo.Observaciones ?? "Sin observaciones")</dd></dl>
+        }
+        else { <p role="status">Todavía no hay detalle de cosecha.</p> }
+        <p>Campaña: <strong data-testid="apertura-cosecha">@(Campania.FechaFin is { } fin ? $"Cerrada · {fin:dd/MM/yyyy}" : "Abierta")</strong>. El servidor decide si el último cultivo cierra la campaña; no hay un cierre manual separado.</p>
+        @if (Gestion)
+        {
+            <button class="btn btn-primary" disabled="@(Ocupada || !Elegibles.Any())" @onclick="() => AbrirAsync(false)">@(_detalle is null ? "Cargar detalle de cosecha" : "Editar detalle de cosecha")</button>
+            <button class="btn btn-success" disabled="@(Ocupada || !PuedeFinalizar)" @onclick="() => AbrirAsync(true)">Confirmar cosecha</button>
+            @if (!Elegibles.Any()) { <p>No hay cultivos activos EnCurso elegibles de esta campaña.</p> }
+            @if (!PuedeFinalizar) { <p>Confirmar requiere detalle guardado, tarea EnCurso con jornada activa y costo conocido. Cero es un costo conocido; vacío sigue siendo Sin informar. Guardá el costo por su acción separada.</p> }
+        }
+        else { <p>Consulta histórica. Guardar o confirmar requiere AG/AE/IA, tarea COSECHA activa Pendiente/EnCurso y campaña activa y abierta. No se corrigen cierres.</p> }
+        @if (_edicion is not null)
+        {
+            <EditForm EditContext="_edicion" OnSubmit="PrepararAsync" FormName="detalle-cosecha" novalidate>
+                <DataAnnotationsValidator /><ValidationSummary /><NavigationLock ConfirmExternalNavigation="@_edicion.IsModified()" />
+                <fieldset disabled="@(_guardando || _bloqueado || _confirmar || _descartar)">
+                    @if (!_finalizar)
+                    {
+                        <div class="mb-3"><label for="cosecha-cultivo">Cultivo a cosechar</label><InputSelect id="cosecha-cultivo" class="form-select" @bind-Value="_preparacion.CampaniaCultivoId"><option value="0">Seleccioná un cultivo de esta campaña</option>@foreach (var cultivo in Elegibles) { <option value="@cultivo.Id">@Nombre(cultivo.Id)</option> }</InputSelect><ValidationMessage For="() => _preparacion.CampaniaCultivoId" /></div>
+                        <div class="mb-3"><label for="cosecha-produccion">Producción cosechada (kg)</label><InputNumber id="cosecha-produccion" class="form-control" step="0.001" @bind-Value="_preparacion.ProduccionKg" /><ValidationMessage For="() => _preparacion.ProduccionKg" /></div>
+                        <div class="mb-3"><label for="cosecha-superficie">Superficie efectivamente cosechada (ha)</label><InputNumber id="cosecha-superficie" class="form-control" step="0.0001" @bind-Value="_preparacion.SuperficieCosechadaHa" /><ValidationMessage For="() => _preparacion.SuperficieCosechadaHa" /></div>
+                        <div class="mb-3"><label for="cosecha-destino">Destino de cosecha</label><InputSelect id="cosecha-destino" class="form-select" @bind-Value="_preparacion.Destino"><option value="">Seleccioná el destino</option><option value="Grano">Grano</option><option value="Silo">Silo</option><option value="Fardo">Fardo</option><option value="Otro">Otro</option></InputSelect><ValidationMessage For="() => _preparacion.Destino" /></div>
+                    }
+                    else
+                    {
+                        <label for="cosecha-explicacion">Explicación de la cosecha</label><InputTextArea id="cosecha-explicacion" class="form-control" rows="4" @bind-Value="_cierre.Observaciones" /><ValidationMessage For="() => _cierre.Observaciones" />
+                        <p>@(_detalle!.ProduccionKg == 0 ? "Producción cero: explicá el resultado en esta confirmación. Un texto anterior no lo sustituye." : "Explicación opcional. Podés documentar una pérdida parcial conservando la producción obtenida.") El texto se agrega a las observaciones del cultivo, hasta 65535 bytes UTF-8 en total.</p>
+                    }
+                    <button type="submit" class="btn btn-success">@(_guardando ? "Guardando cosecha..." : _finalizar ? "Revisar confirmación de cosecha" : "Guardar detalle sin cerrar")</button>
+                </fieldset>
+                <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">Volver sin guardar cosecha</button>
+            </EditForm>
+        }
+        @if (_confirmar)
+        {
+            <div role="alert" class="alert alert-warning"><p>¿Confirmás la cosecha guardada de @Nombre(_detalle!.CampaniaCultivoId)? La tarea quedará Realizada y el cultivo Cosechado. Si es el último, la API comprobará tareas, costos y fechas antes de cerrar la campaña. Un rechazo revierte la operación; no se resolverán tareas automáticamente.</p><p class="descripcion-tarea">@_cierre.Observaciones</p><button class="btn btn-danger" disabled="@_guardando" @onclick="GuardarAsync">Confirmar finalización de cosecha</button> <button class="btn btn-secondary" disabled="@_guardando" @onclick="() => _confirmar = false">Volver a la explicación</button></div>
+        }
+        @if (_descartar) { <div role="alert" class="alert alert-warning"><p>Hay cambios de cosecha sin guardar.</p><button class="btn btn-warning" @onclick="CerrarAsync">Descartar cosecha</button> <button class="btn btn-secondary" @onclick="() => _descartar = false">Seguir editando cosecha</button></div> }
+    }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_bloqueado || _errorCarga is not null) { <button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ConsultarAsync">Consultar estado de cosecha</button> }
+</section>

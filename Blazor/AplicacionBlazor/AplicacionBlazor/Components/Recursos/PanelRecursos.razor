@@ -1,0 +1,73 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject IContratistasApiService Contratistas
+@inject IInsumosApiService Insumos
+@inject IMaquinariasApiService Maquinarias
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@Titulo</h1>
+<p><a href="/recursos">Volver a recursos de empresa</a></p>
+@if (!Sesion.Autenticada) { <IrALogin /> }
+else if (Sesion.EmpresaActual is null) { <p role="status">Seleccioná una empresa. Si no tenés empresas disponibles, consultá con un administrador.</p> }
+else
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual.Nombre</strong></p>
+    @if (_cargando) { <p role="status">Cargando recursos...</p> }
+    else if (_error is not null)
+    {
+        <p role="alert" class="alert alert-danger">@_error</p>
+        <button class="btn btn-outline-secondary" @onclick="CargarAsync">Consultar estado actual</button>
+        <a href="@Ruta" class="ms-2">Volver al listado de recursos</a>
+    }
+    else if (Modo is "nuevo" or "editar")
+    {
+        <FormularioRecurso @key="_version" Recurso="@Recurso" EmpresaId="EmpresaId" Original="_detalle" OnGuardado="GuardadoAsync" OnCancelar="CancelarFormulario" />
+    }
+    else if (_detalle is { } dato)
+    {
+        <h2>@dato.Nombre</h2>
+        <dl>
+            <dt>Actividad</dt><dd>@(dato.Activo ? "Activo" : "Inactivo")</dd>
+            @if (Recurso == "contratistas")
+            {
+                <dt>Documento o RUT</dt><dd>@(dato.DocumentoORut ?? "Sin informar")</dd>
+                <dt>Teléfono</dt><dd>@(dato.Telefono ?? "Sin informar")</dd>
+            }
+            else if (Recurso == "insumos") { <dt>Unidad de medida</dt><dd>@dato.UnidadMedida</dd> }
+            else { <dt>Identificación</dt><dd>@(dato.Identificacion ?? "Sin informar")</dd> }
+        </dl>
+        @if (!dato.Activo) { <p class="alert alert-info">Registro histórico inactivo. Corregir sus datos no lo reactiva.</p> }
+        @if (Recurso == "contratistas") { <p>Es un registro empresarial; no tiene cuenta de usuario ni credenciales propias.</p> }
+        @if (Sesion.PuedeGestionarRecursos)
+        {
+            <a class="btn btn-primary" href="@($"{Ruta}/{dato.Id}/editar")">Editar recurso</a>
+            @if (dato.Activo) { <button class="btn btn-outline-danger ms-2" disabled="@_bajando" @onclick="() => _confirmar = true">Dar de baja recurso</button> }
+        }
+        @if (_confirmar)
+        {
+            <div role="alert" class="alert alert-warning mt-3">
+                <p>¿Confirmás la baja de @dato.Nombre? Se conserva el registro histórico y sus referencias; no se eliminan ni modifican tareas o asociaciones existentes.</p>
+                <button class="btn btn-danger" disabled="@_bajando" @onclick="BajarAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja de recurso")</button>
+                <button class="btn btn-secondary" disabled="@_bajando" @onclick="() => _confirmar = false">Cancelar baja de recurso</button>
+            </div>
+        }
+        <p class="mt-3"><a href="@Ruta">Volver al listado de recursos</a></p>
+    }
+    else
+    {
+        @if (Sesion.PuedeGestionarRecursos) { <a class="btn btn-primary mb-3" href="@(Ruta + "/nuevo")">Nuevo recurso</a> }
+        @if (_lista.Count == 0) { <p role="status">No hay recursos activos en este listado.</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table table-striped">
+                <caption>@Titulo de @Sesion.EmpresaActual.Nombre</caption>
+                <thead><tr><th>Nombre</th><th>@(Recurso == "contratistas" ? "Documento o RUT" : Recurso == "insumos" ? "Unidad de medida" : "Identificación")</th><th>Actividad</th></tr></thead>
+                <tbody>@foreach (var item in _lista)
+                {
+                    <tr @key="item.Id"><td><a href="@($"{Ruta}/{item.Id}")">@item.Nombre</a></td><td>@(Recurso == "contratistas" ? item.DocumentoORut ?? "Sin informar" : Recurso == "insumos" ? item.UnidadMedida : item.Identificacion ?? "Sin informar")</td><td>@(item.Activo ? "Activo" : "Inactivo")</td></tr>
+                }</tbody>
+            </table></div>
+        }
+    }
+}

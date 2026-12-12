@@ -1,0 +1,66 @@
+@page "/login"
+@inject IAuthApiService Auth
+@inject SesionWeb Sesion
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<PageTitle>Ingresar — SIGA</PageTitle>
+<div class="formulario-acceso">
+    <h1>Ingresar a SIGA</h1>
+    <p>Accedé con tu cuenta para consultar los establecimientos de tus empresas.</p>
+    @if (Sesion.Aviso is not null)
+    {
+        <p role="status" class="alert alert-info">@Sesion.Aviso</p>
+    }
+    @if (_error is not null)
+    {
+        <p role="alert" class="alert alert-danger">@_error</p>
+    }
+    <EditForm Model="_modelo" OnValidSubmit="IngresarAsync" FormName="login">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <fieldset disabled="@_ingresando">
+            <div class="mb-3">
+                <label for="email" class="form-label">Email</label>
+                <InputText id="email" type="email" autocomplete="username" class="form-control" @bind-Value="_modelo.Email" />
+                <ValidationMessage For="() => _modelo.Email" />
+            </div>
+            <div class="mb-3">
+                <label for="password" class="form-label">Contraseña</label>
+                <InputText id="password" type="password" autocomplete="current-password" class="form-control" @bind-Value="_modelo.Password" />
+                <ValidationMessage For="() => _modelo.Password" />
+            </div>
+            <button class="btn btn-primary" type="submit" disabled="@_ingresando">@(_ingresando ? "Ingresando..." : "Ingresar")</button>
+        </fieldset>
+    </EditForm>
+</div>
+
+@code {
+    private readonly LoginDto _modelo = new();
+    private readonly CancellationTokenSource _vida = new();
+    private bool _ingresando;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (Sesion.Autenticada) Navigation.NavigateTo("/establecimientos", replace: true);
+    }
+
+    private async Task IngresarAsync()
+    {
+        if (_ingresando) return;
+        _ingresando = true;
+        _error = null;
+        try
+        {
+            await Auth.IniciarSesionAsync(_modelo, _vida.Token);
+            _modelo.Password = "";
+            Navigation.NavigateTo("/establecimientos", replace: true);
+        }
+        catch (ApiException e) { _error = e.Message; }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally { _ingresando = false; }
+    }
+
+    public void Dispose() { _modelo.Password = ""; _vida.Cancel(); _vida.Dispose(); }
+}

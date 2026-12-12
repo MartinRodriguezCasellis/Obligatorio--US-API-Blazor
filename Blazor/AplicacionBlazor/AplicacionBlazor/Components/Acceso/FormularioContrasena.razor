@@ -1,0 +1,32 @@
+@inject IAuthApiService Auth
+@inject IUsuariosEmpresaApiService Usuarios
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body my-3">
+    <h2>@(Restablecimiento ? "Contraseña establecida por el administrador" : "Cambiar mi contraseña")</h2>
+    @if (Restablecimiento) { <p>Se establecerá una contraseña nueva para <strong>@NombreUsuario</strong>. Es una credencial global; no cambia la actividad de la cuenta ni sus accesos. No implica vencimiento ni cambio obligatorio.</p> }
+    <p>La nueva contraseña admite de 8 a 128 caracteres y conserva todos los espacios. Esta operación mantiene las sesiones ya abiertas hasta su vencimiento.</p>
+    <EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync" FormName="contrasena" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@(_guardando || _bloqueado)">
+            @if (!Restablecimiento)
+            {
+                <div class="mb-3"><label for="password-actual">Contraseña actual</label><InputText id="password-actual" class="form-control" type="password" autocomplete="current-password" @bind-Value="_datos.PasswordActual" /><ValidationMessage For="() => _datos.PasswordActual" /></div>
+            }
+            <div class="mb-3"><label for="password-nueva">Contraseña nueva</label><InputText id="password-nueva" class="form-control" type="password" autocomplete="new-password" @bind-Value="_datos.PasswordNueva" /><ValidationMessage For="() => _datos.PasswordNueva" /></div>
+            <div class="mb-3"><label for="password-confirmacion">Confirmar contraseña nueva</label><InputText id="password-confirmacion" class="form-control" type="password" autocomplete="new-password" @bind-Value="_datos.Confirmacion" /><ValidationMessage For="() => _datos.Confirmacion" /></div>
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmar)">@(_guardando ? "Guardando contraseña..." : Restablecimiento ? "Establecer contraseña" : "Guardar mi contraseña")</button>
+        </fieldset>
+        <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Descartar formulario bloqueado" : "Cancelar cambio de contraseña")</button>
+    </EditForm>
+    @if (_mensaje is not null) { <p role="status" class="alert alert-success">@_mensaje</p> }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning"><p>Hay datos sin guardar. ¿Querés descartar el formulario de contraseña?</p><button type="button" class="btn btn-warning" @onclick="DescartarAsync">Descartar contraseña</button><button type="button" class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div>
+    }
+    @if (_bloqueado) { <p>La contraseña no se consulta ni se muestra por la API. Si la cuenta está activa, se puede comprobar el ingreso de forma explícita en otra pestaña; una cuenta inactiva conserva su inactividad. No se repetirá el cambio automáticamente.</p> }
+</section>

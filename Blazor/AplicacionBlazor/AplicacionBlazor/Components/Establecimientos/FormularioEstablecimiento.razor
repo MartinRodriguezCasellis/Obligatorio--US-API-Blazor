@@ -1,0 +1,151 @@
+@inject IEstablecimientosApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IDisposable
+
+<section class="card card-body mb-4" aria-label="@(Editando ? "Edición de establecimiento" : "Alta de establecimiento")">
+    <h2>@(Editando ? "Editar establecimiento" : "Nuevo establecimiento")</h2>
+    <EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync" FormName="@(Editando ? "editarEstablecimiento" : "altaEstablecimiento")" novalidate>
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@_guardando">
+            <div class="mb-3">
+                <label for="nombre" class="form-label">Nombre</label>
+                <InputText id="nombre" class="form-control" @bind-Value="_modelo.Nombre" />
+                <ValidationMessage For="() => _modelo.Nombre" />
+            </div>
+            <div class="mb-3">
+                <label for="ubicacion" class="form-label">Ubicación</label>
+                <InputText id="ubicacion" class="form-control" @bind-Value="_modelo.Ubicacion" />
+                <ValidationMessage For="() => _modelo.Ubicacion" />
+            </div>
+            <div class="mb-3">
+                <label for="superficie" class="form-label">Superficie (ha)</label>
+                <InputNumber id="superficie" class="form-control" step="any" @bind-Value="_modelo.SuperficieHa" />
+                <div class="form-text">Valor positivo, hasta 4 decimales.</div>
+                <ValidationMessage For="() => _modelo.SuperficieHa" />
+            </div>
+            <div class="row">
+                <div class="col-sm-6 mb-3">
+                    <label for="latitud" class="form-label">Latitud (opcional)</label>
+                    <InputNumber id="latitud" class="form-control" step="any" @bind-Value="_modelo.Latitud" />
+                    <ValidationMessage For="() => _modelo.Latitud" />
+                </div>
+                <div class="col-sm-6 mb-3">
+                    <label for="longitud" class="form-label">Longitud (opcional)</label>
+                    <InputNumber id="longitud" class="form-control" step="any" @bind-Value="_modelo.Longitud" />
+                    <ValidationMessage For="() => _modelo.Longitud" />
+                </div>
+            </div>
+            <p class="form-text">Informá ambas coordenadas o dejá ambas vacías. Admiten hasta 6 decimales.</p>
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmarCancelacion)">@(_guardando ? "Guardando..." : Editando ? "Guardar cambios" : "Guardar establecimiento")</button>
+            <button type="button" class="btn btn-outline-secondary ms-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? (Editando ? "Consultar detalle" : "Consultar listado") : Editando ? "Cancelar edición" : "Cancelar alta")</button>
+        </fieldset>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger mt-3">@_error</p> }
+    @if (_confirmarCancelacion)
+    {
+        <div role="alert" class="alert alert-warning mt-3">
+            <p>Hay cambios sin guardar. ¿Querés descartar este formulario?</p>
+            <button type="button" class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button>
+            <button type="button" class="btn btn-secondary" @onclick="() => _confirmarCancelacion = false">Seguir editando</button>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int EmpresaId { get; set; }
+    [Parameter] public EstablecimientoDto? Inicial { get; set; }
+    [Parameter] public EventCallback<EstablecimientoDto> OnCreado { get; set; }
+    [Parameter] public EventCallback OnActualizado { get; set; }
+    [Parameter] public EventCallback OnCancelar { get; set; }
+    private DatosEstablecimientoDto _modelo = null!;
+    private EditContext _contexto = null!;
+    private ValidationMessageStore _erroresServidor = null!;
+    private readonly CancellationTokenSource _vida = new();
+    private bool _guardando;
+    private bool _bloqueado;
+    private bool _confirmarCancelacion;
+    private bool _cerrado;
+    private string? _error;
+    private bool Editando => Inicial is not null;
+
+    protected override void OnInitialized()
+    {
+        _modelo = Inicial is { } actual
+            ? new ActualizarEstablecimientoDto { Nombre = actual.Nombre, Ubicacion = actual.Ubicacion,
+                SuperficieHa = actual.SuperficieHa, Latitud = actual.Latitud, Longitud = actual.Longitud }
+            : new CrearEstablecimientoDto { EmpresaId = EmpresaId };
+        _contexto = new(_modelo);
+        _erroresServidor = new(_contexto);
+        _contexto.OnFieldChanged += CampoModificado;
+        _contexto.OnValidationRequested += LimpiarErrores;
+    }
+    private void CampoModificado(object? sender, FieldChangedEventArgs e)
+    {
+        _erroresServidor.Clear(e.FieldIdentifier);
+        Edicion.Actualizar(_contexto.IsModified(), _guardando);
+    }
+    private void LimpiarErrores(object? sender, ValidationRequestedEventArgs e) => _erroresServidor.Clear();
+    private async Task GuardarAsync()
+    {
+        if (_guardando || _bloqueado || _confirmarCancelacion) return;
+        if (!Sesion.PuedeGestionarEstablecimientos || Sesion.EmpresaActual?.EmpresaId != EmpresaId)
+        { _error = "El contexto cambió o ya no tenés permiso para gestionar."; return; }
+        _guardando = true; _error = null;
+        Edicion.Actualizar(_contexto.IsModified(), true);
+        try
+        {
+            if (_modelo is CrearEstablecimientoDto alta)
+            {
+                alta.EmpresaId = EmpresaId;
+                var creado = await Api.CrearAsync(alta, _vida.Token);
+                _contexto.MarkAsUnmodified();
+                Edicion.Actualizar(false);
+                await OnCreado.InvokeAsync(creado);
+            }
+            else
+            {
+                await Api.ActualizarAsync(EmpresaId, Inicial!.Id, (ActualizarEstablecimientoDto)_modelo, _vida.Token);
+                _contexto.MarkAsUnmodified();
+                Edicion.Actualizar(false);
+                await OnActualizado.InvokeAsync();
+            }
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+            _bloqueado = e.ResultadoIncierto || e.Estado is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound;
+            foreach (var campo in e.Errores)
+                _erroresServidor.Add(_contexto.Field(campo.Key), campo.Value);
+            _contexto.NotifyValidationStateChanged();
+        }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally
+        {
+            _guardando = false;
+            if (!_cerrado) Edicion.Actualizar(_contexto.IsModified());
+        }
+    }
+    private async Task CancelarAsync()
+    {
+        if (_guardando) return;
+        if (_contexto.IsModified() && !_bloqueado) _confirmarCancelacion = true;
+        else await DescartarAsync();
+    }
+    private async Task DescartarAsync()
+    {
+        _contexto.MarkAsUnmodified();
+        Edicion.Actualizar(false);
+        await OnCancelar.InvokeAsync();
+    }
+    public void Dispose()
+    {
+        _cerrado = true;
+        _vida.Cancel(); _vida.Dispose();
+        _contexto.OnFieldChanged -= CampoModificado;
+        _contexto.OnValidationRequested -= LimpiarErrores;
+        Edicion.Actualizar(false);
+    }
+}

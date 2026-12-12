@@ -1,0 +1,7 @@
+@page "/empresas/{EmpresaId:int}/problemas-tratamientos"
+@using AplicacionBlazor.Components.Informes
+<PageTitle>Problemas y tratamientos — SIGA</PageTitle>
+<AuthorizeView><Authorized><PanelProblemasTratamientos EmpresaId="EmpresaId" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+}

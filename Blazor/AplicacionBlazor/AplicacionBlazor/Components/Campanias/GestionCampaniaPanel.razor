@@ -1,0 +1,66 @@
+@inject SesionWeb Sesion
+@inject IEstablecimientosApiService EstablecimientosApi
+@inject IPotrerosApiService PotrerosApi
+@inject ICampaniasApiService Api
+@inject ICultivosApiService CultivosApi
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<h1>@(CampaniaId.HasValue ? "Agregar cultivo previsto" : "Abrir campaña")</h1>
+<p><a href="@RutaOrigen">@(CampaniaId.HasValue ? "Volver a la campaña" : "Volver a campañas")</a></p>
+@if (_cargando) { <p role="status">Cargando formulario de campaña...</p> }
+else if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+else if (_establecimiento is { } padre && _potrero is { } potrero)
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual?.Nombre</strong> · Establecimiento: <strong>@padre.Nombre</strong> · Potrero: <strong>@potrero.Nombre</strong></p>
+    @if (_catalogoVacio) { <p role="status">No hay cultivos activos en el catálogo. Consultá con un administrador; no se crearán datos automáticamente.</p> }
+    else if (_cultivos.Count == 0) { <p role="status">Todos los cultivos activos del catálogo ya están registrados en esta campaña, incluidos los históricos. No se pueden repetir ni quitar.</p> }
+    else { <FormularioCampania @key="(EmpresaId, EstablecimientoId, PotreroId, CampaniaId)" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" Cultivos="_cultivos" OnGuardado="Guardado" OnCancelar="Cancelar" /> }
+}
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int PotreroId { get; set; }
+    [Parameter] public int? CampaniaId { get; set; }
+    private EstablecimientoDto? _establecimiento;
+    private PotreroDto? _potrero;
+    private IReadOnlyList<CultivoDto> _cultivos = [];
+    private CancellationTokenSource? _consulta;
+    private bool _cargando, _cerrado, _catalogoVacio;
+    private string? _error;
+    private string RutaLista => $"/empresas/{EmpresaId}/establecimientos/{EstablecimientoId}/potreros/{PotreroId}/campanias";
+    private string RutaOrigen => CampaniaId.HasValue ? $"{RutaLista}/{CampaniaId}" : RutaLista;
+    protected override void OnInitialized() => Sesion.Cambio += CambioSesion;
+    protected override async Task OnParametersSetAsync()
+    {
+        _consulta?.Cancel(); _consulta?.Dispose(); _consulta = new(); var ct = _consulta.Token;
+        var empresa = EmpresaId; var establecimiento = EstablecimientoId; var potrero = PotreroId; var id = CampaniaId;
+        _establecimiento = null; _potrero = null; _cultivos = []; _error = null; _cargando = true;
+        try
+        {
+            if (!Sesion.PuedeGestionarCampanias) throw new ApiException("No tenés permiso para gestionar campañas.", System.Net.HttpStatusCode.Forbidden);
+            var padre = await EstablecimientosApi.ObtenerAsync(empresa, establecimiento, ct);
+            var lote = await PotrerosApi.ObtenerAsync(empresa, establecimiento, potrero, ct);
+            var dato = id.HasValue ? await Api.ObtenerAsync(empresa, establecimiento, potrero, id.Value, ct) : null;
+            if (!padre.Activo || !lote.Activo) throw new ApiException("El establecimiento y el potrero deben estar activos para abrir o agregar cultivos.");
+            if (dato is not null && (!dato.Activo || dato.FechaFin.HasValue || !dato.Cultivos.Any(c => c.Activo && c.Estado == "EnCurso")))
+                throw new ApiException("Solo se pueden agregar cultivos a una campaña activa y abierta, con algún cultivo activo EnCurso.", System.Net.HttpStatusCode.Conflict);
+            var catalogo = await CultivosApi.ListarAsync(ct);
+            var registrados = dato?.Cultivos.Select(c => c.CultivoId).ToHashSet() ?? [];
+            var disponibles = catalogo.Where(c => c.Activo && !registrados.Contains(c.Id)).ToList();
+            if (!ct.IsCancellationRequested && Sesion.EmpresaActual?.EmpresaId == empresa)
+            { _establecimiento = padre; _potrero = lote; _cultivos = disponibles; _catalogoVacio = !catalogo.Any(c => c.Activo); }
+        }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+    private void Guardado(int id) => Navigation.NavigateTo($"{RutaLista}/{id}");
+    private void Cancelar() => Navigation.NavigateTo(RutaOrigen);
+    private async void CambioSesion()
+    {
+        try { await InvokeAsync(() => { if (!_cerrado && Sesion.EmpresaActual?.EmpresaId != EmpresaId) { _consulta?.Cancel(); _establecimiento = null; _potrero = null; _cultivos = []; if (Sesion.Autenticada) Navigation.NavigateTo("/establecimientos"); } }); }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose() { _cerrado = true; Sesion.Cambio -= CambioSesion; _consulta?.Cancel(); _consulta?.Dispose(); }
+}

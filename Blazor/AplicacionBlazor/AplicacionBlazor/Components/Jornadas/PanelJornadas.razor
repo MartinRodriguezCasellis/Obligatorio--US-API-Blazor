@@ -1,0 +1,66 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject IEstablecimientosApiService Establecimientos
+@inject IPotrerosApiService Potreros
+@inject ICampaniasApiService Campanias
+@inject ITareasApiService Tareas
+@inject IContratistasApiService Contratistas
+@inject IEjecucionesApiService Api
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@(Editar ? "Corregir jornada" : Crear ? "Nueva jornada" : JornadaId.HasValue ? "Detalle de jornada" : "Jornadas de la tarea")</h1>
+<p><a href="@RutaTarea">Volver a la tarea</a>@if (Crear || Editar || JornadaId.HasValue) { <span> · </span><a href="@RutaLista">Volver a jornadas de la tarea</a> } · <a href="@RutaCampania">Volver a la campaña</a></p>
+@if (_cargando) { <p role="status">Cargando jornadas...</p> }
+else if (_error is not null) { <div role="alert" class="alert alert-danger"><p>@_error</p><button class="btn btn-outline-secondary" @onclick="CargarAsync">Consultar estado actual</button></div> }
+else if (_establecimiento is { } padre && _potrero is { } potrero && _campania is { } campania && _tarea is { } tarea)
+{
+    <ContextoEvento EmpresaId="EmpresaId" Establecimiento="padre" Potrero="potrero" Campania="campania" />
+    <p>Tarea: <a href="@RutaTarea">@tarea.Descripcion</a></p>
+    <p>Estado de tarea: <strong data-testid="estado-tarea">@tarea.Estado</strong> · Actividad: @(tarea.Activo ? "Activa" : "Inactiva")</p>
+    @if (_contratista is { } co) { <p>Contratista de la tarea: @co.NombreORazonSocial@(!co.Activo ? " (referencia histórica inactiva)" : ""). El registro lo carga un usuario interno.</p> }
+    @if (Crear || Editar) { <AvanceTarea Valor="tarea.Avance" /> }
+    @if (!_selectorDisponible)
+    { <p class="alert alert-info">Consulta histórica: no se pueden registrar, corregir ni inactivar jornadas en este contexto. Los nombres no disponibles se muestran con su identificador histórico.</p> }
+    @if (Crear || Editar)
+    {
+        <FormularioJornada @key="_version" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" TareaId="TareaId"
+            Original="_jornada" Ejecutores="_ejecutores" Contratista="_contratista" OnGuardado="Guardado" OnCancelar="Cancelar" />
+    }
+    else if (_jornada is { } jornada)
+    {
+        @if (_selectorDisponible && Sesion.PuedeCorregirJornadas && Habilitada(tarea, campania))
+        { <div class="barra-acciones"><a class="btn btn-primary" href="@($"{RutaLista}/{jornada.Id}/editar")">Corregir jornada</a></div> }
+        <dl aria-label="Datos de la jornada">
+            <dt>Fecha y hora del trabajo</dt><dd>@FechasEventos.Mostrar(jornada.FechaHoraRealizacion)</dd>
+            <dt>Registrada por</dt><dd>@Persona(jornada.RegistradaPorId)</dd>
+            <dt>Trabajo realizado por</dt><dd>@Ejecutor(jornada)</dd>
+            <dt>Superficie trabajada (ha)</dt><dd>@(jornada.SuperficieTrabajadaHa?.ToString("0.####") ?? "Sin informar")</dd>
+            <dt>Observaciones</dt><dd class="observaciones-jornada">@(jornada.Observaciones ?? "Sin observaciones")</dd>
+            <dt>Actividad de la jornada</dt><dd>@(jornada.Activo ? "Activa" : "Inactiva")</dd>
+        </dl>
+        <AplicacionBlazor.Components.Fotografias.GaleriaFotografias @key="(_version, jornada.Id)" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" TareaId="TareaId" JornadaId="jornada.Id" />
+        <p>Corregir o inactivar requiere tarea activa Pendiente/EnCurso y campaña activa y abierta. La API verifica cosecha, evaluaciones y recursos asociados. No equivale a cancelar ni finalizar la tarea.</p>
+        @if (_selectorDisponible && Sesion.PuedeCorregirJornadas && Habilitada(tarea, campania) && jornada.Activo)
+        { <p><button class="btn btn-outline-danger" disabled="@_bajando" @onclick="() => _confirmar = true">Dar de baja jornada</button></p> }
+        @if (_confirmar)
+        { <div role="alert" class="alert alert-warning"><p>¿Confirmás la baja lógica de esta jornada? Conserva el registro histórico y sus referencias. La API recalculará el estado y avance sin finalizar la tarea ni modificar consumos.</p><button class="btn btn-danger" disabled="@_bajando" @onclick="BajarAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja de jornada")</button><button class="btn btn-secondary" disabled="@_bajando" @onclick="() => _confirmar = false">Cancelar baja de jornada</button></div> }
+    }
+    else
+    {
+        @if (_selectorDisponible && Sesion.PuedeRegistrarJornadas && Habilitada(tarea, campania)) { <p><a class="btn btn-primary" href="@(RutaLista + "/nueva")">Nueva jornada</a></p> }
+        @if (_lista.Count == 0) { <p role="status">No hay jornadas activas de esta tarea.</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table table-striped"><thead><tr><th>Trabajo realizado</th><th>Registrada por</th><th>Ejecutor</th><th>Superficie (ha)</th><th>Observaciones</th></tr></thead>
+            <tbody>@foreach (var e in _lista)
+            { <tr @key="e.Id"><td><a href="@($"{RutaLista}/{e.Id}")">@FechasEventos.Mostrar(e.FechaHoraRealizacion)</a></td><td>@Persona(e.RegistradaPorId)</td><td>@Ejecutor(e)</td><td>@(e.SuperficieTrabajadaHa?.ToString("0.####") ?? "Sin informar")</td><td class="observaciones-jornada">@e.Observaciones</td></tr> }</tbody></table></div>
+        }
+    }
+    @if (!Crear && !Editar)
+    {
+        <h2 class="mt-4">Resumen de la tarea</h2>
+        <AvanceTarea Valor="tarea.Avance" />
+        <RecursosUtilizados @key="_version" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" TareaId="TareaId" />
+    }
+}

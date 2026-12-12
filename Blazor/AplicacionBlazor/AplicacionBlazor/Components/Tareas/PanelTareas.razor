@@ -1,0 +1,79 @@
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject IEstablecimientosApiService Establecimientos
+@inject IPotrerosApiService Potreros
+@inject ICampaniasApiService Campanias
+@inject IEventosApiService Eventos
+@inject ITiposTareaApiService Tipos
+@inject IContratistasApiService Contratistas
+@inject ITareasApiService Api
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@(Editar ? "Corregir tarea" : Crear ? "Nueva tarea" : TareaId.HasValue ? "Detalle de tarea" : EventoId.HasValue ? "Tareas del evento" : "Tareas de la campaña")</h1>
+<p><a href="@RutaCampania">Volver a la campaña</a> · <a href="@RutaLista">Volver a tareas de la campaña</a>
+@if (EventoId.HasValue) { <span> · </span><a href="@($"{RutaCampania}/eventos/{EventoId}")">Volver al evento</a> }</p>
+@if (_cargando) { <p role="status">Cargando tareas...</p> }
+else if (_error is not null) { <div role="alert" class="alert alert-danger"><p>@_error</p><button class="btn btn-outline-secondary" @onclick="CargarAsync">Consultar estado actual</button></div> }
+else if (_establecimiento is { } padre && _potrero is { } potrero && _campania is { } campania)
+{
+    <ContextoEvento EmpresaId="EmpresaId" Establecimiento="padre" Potrero="potrero" Campania="campania" />
+    @if (EventoId is { } ev) { <p>Evento de origen: <a href="@($"{RutaCampania}/eventos/{ev}")">@Etiqueta(_eventos[ev])</a></p> }
+    @if (Crear || Editar)
+    {
+        <FormularioTarea @key="_version" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" EventoInicial="EventoId" Original="_tarea"
+            Tipos="_tipos.Values.ToList()" Contratistas="_contratistas.Values.ToList()" Eventos="_eventos.Values.ToList()" Poligono="potrero.LimitesGeoJson" OnGuardado="Guardado" OnCancelar="Cancelar" />
+    }
+    else if (_tarea is { } tarea)
+    {
+        <div class="barra-acciones">
+            <a class="btn btn-primary" href="@($"{RutaLista}/{tarea.Id}/jornadas")">Ver jornadas de la tarea</a>
+            @if (Sesion.PuedeCorregirTareas && Editable(tarea, campania)) { <a class="btn btn-outline-primary" href="@($"{RutaLista}/{tarea.Id}/editar")">Corregir tarea</a> }
+        </div>
+        <nav class="indice-secciones" aria-label="Secciones de la tarea">
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('seccion-avance').scrollIntoView({behavior:'smooth'})">Ir a avance</button>
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('seccion-evaluaciones').scrollIntoView({behavior:'smooth'})">Ir a evaluaciones</button>
+            @if (tarea.TipoTareaCodigo == "COSECHA") { <button type="button" class="btn btn-sm" onclick="document.getElementById('seccion-cosecha').scrollIntoView({behavior:'smooth'})">Ir a cosecha</button> }
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('seccion-costo').scrollIntoView({behavior:'smooth'})">Ir a costo y cierre</button>
+            <button type="button" class="btn btn-sm" onclick="document.getElementById('seccion-recursos').scrollIntoView({behavior:'smooth'})">Ir a recursos utilizados</button>
+        </nav>
+        <dl>
+            <dt>Descripción</dt><dd class="descripcion-tarea">@tarea.Descripcion</dd>
+            <dt>Tipo de tarea</dt><dd>@_tipos[tarea.TipoTareaId].Nombre · @tarea.TipoTareaCodigo @if (!_tipos[tarea.TipoTareaId].Activo) { <span>(tipo inactivo)</span> }</dd>
+            <dt>Estado</dt><dd data-testid="estado-detalle-tarea">@tarea.Estado</dd><dt>Actividad</dt><dd>@(tarea.Activo ? "Activa" : "Inactiva")</dd>
+            <dt>Creación original</dt><dd>@FechasEventos.Mostrar(tarea.FechaHoraCreacion)</dd><dt>Creada por</dt><dd>@Autor(tarea.CreadaPorId)</dd>
+            <dt>Evento de origen</dt><dd>@if (tarea.EventoOrigenId is { } evento) { <a href="@($"{RutaCampania}/eventos/{evento}")">@Etiqueta(_eventos[evento])</a>@if (!_eventos[evento].Activo) { <span> (inactivo)</span> } } else { <span>Sin evento</span> }</dd>
+            <dt>Contratista</dt><dd>@if (tarea.ContratistaId is { } contratista) { <span>@_contratistas[contratista].NombreORazonSocial@(!_contratistas[contratista].Activo ? " (inactivo)" : "")</span> } else { <span>Trabajo interno, sin contratista</span> }</dd>
+            <dt>Origen de ubicación efectiva</dt><dd>@tarea.UbicacionEfectiva.Origen</dd>
+            <dt>Latitud efectiva</dt><dd>@tarea.UbicacionEfectiva.Latitud.ToString("0.######")</dd><dt>Longitud efectiva</dt><dd>@tarea.UbicacionEfectiva.Longitud.ToString("0.######")</dd>
+            <dt>Coordenadas propias guardadas</dt><dd>@(tarea.Latitud.HasValue ? $"{tarea.Latitud:0.######}, {tarea.Longitud:0.######}" : "Vacías: se usa la ubicación actual del evento")</dd>
+            <dt>Superficie objetivo (ha)</dt><dd>@(tarea.SuperficieObjetivoHa?.ToString("0.####") ?? "Sin informar")</dd>
+            <dt>Costo global informado (UYU)</dt><dd data-testid="costo-tarea">@(tarea.CostoTotal is { } costo ? $"$ {costo:0.00} UYU" : "Sin informar")</dd>
+            @if (tarea.FechaHoraCierre is { } cierre) { <dt>Confirmación de cierre</dt><dd data-testid="fecha-cierre-tarea">@FechasEventos.Mostrar(cierre)</dd><dt>Cerrada por</dt><dd data-testid="autor-cierre-tarea">@Autor(tarea.CerradaPorId!.Value)</dd> }
+        </dl>
+        <div id="seccion-avance"><AvanceTarea Valor="tarea.Avance" /></div>
+        <div id="seccion-evaluaciones"><AplicacionBlazor.Components.Evaluaciones.PanelEvaluaciones @key="(_version, nameof(EvaluacionId))" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" Tarea="tarea" Campania="campania" EvaluacionId="EvaluacionId" OnCambio="EvaluacionCambiada" /></div>
+        @if (tarea.TipoTareaCodigo == "COSECHA")
+        { <div id="seccion-cosecha"><AplicacionBlazor.Components.Cosechas.PanelCosecha @key="(_version, nameof(_gestionCosechaActiva))" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" Tarea="tarea" Campania="campania" Bloqueada="@(_gestionCostoActiva || _confirmar || _bajando)" OnCambio="CargarAsync" OnEdicion="CosechaEnEdicion" /></div> }
+        <div id="seccion-costo"><GestionCostoCierre @key="_version" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" Tarea="tarea" Campania="campania" Bloqueada="@(_confirmar || _bajando || _gestionCosechaActiva)" OnCambio="CargarAsync" OnEdicion="CostoEnEdicion" /></div>
+        <div id="seccion-recursos"><RecursosUtilizados @key="(_version, _gestionCostoActiva, _gestionCosechaActiva)" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" TareaId="tarea.Id" PermitirGestion="@(!_gestionCostoActiva && !_gestionCosechaActiva)" /></div>
+        @if (tarea.EventoOrigenId is { } origen) { <p><a href="@($"{RutaCampania}/eventos/{origen}/tareas")">Volver a tareas del evento</a></p> }
+        <p>Corregir o dar de baja requiere tarea activa y Pendiente, campaña activa y abierta, sin costo informado ni registros dependientes, incluso históricos. La baja conserva la historia; no equivale a cancelar ni finalizar.</p>
+        @if (Sesion.PuedeCorregirTareas && Editable(tarea, campania))
+        { <p><button class="btn btn-outline-danger" disabled="@(_bajando || _gestionCostoActiva || _gestionCosechaActiva || Edicion.Modificada || Edicion.Guardando)" @onclick="() => _confirmar = true">Dar de baja tarea</button></p> }
+        @if (_confirmar)
+        { <div role="alert" class="alert alert-warning"><p>¿Confirmás la baja lógica? Conserva el registro histórico sin cancelar ni finalizar la tarea. La API comprobará que no tenga dependencias.</p><button class="btn btn-danger" disabled="@_bajando" @onclick="BajarAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja de tarea")</button><button class="btn btn-secondary" disabled="@_bajando" @onclick="() => _confirmar = false">Cancelar baja de tarea</button></div> }
+    }
+    else
+    {
+        @if (Sesion.PuedeRegistrarTareas && campania.Activo && campania.FechaFin is null && (!EventoId.HasValue || _eventos[EventoId.Value].Activo))
+        { <p><a class="btn btn-primary" href="@(RutaOrigen + "/nueva")">Nueva tarea</a></p> }
+        @if (_lista.Count == 0) { <p role="status">No hay tareas activas en este contexto.</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table table-striped"><thead><tr><th>Tarea</th><th>Tipo</th><th>Estado</th><th>Contratista</th><th>Ubicación</th></tr></thead>
+            <tbody>@foreach (var item in _lista)
+            { <tr @key="item.Id"><td><a href="@($"{RutaLista}/{item.Id}")">@Resumen(item.Descripcion)</a></td><td>@_tipos[item.TipoTareaId].Nombre</td><td>@item.Estado</td><td>@(item.ContratistaId is { } co ? _contratistas[co].NombreORazonSocial : "Sin contratista")</td><td>@item.UbicacionEfectiva.Origen</td></tr> }</tbody></table></div>
+        }
+    }
+}

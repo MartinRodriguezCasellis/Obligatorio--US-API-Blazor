@@ -1,0 +1,4 @@
+@page "/catalogos/tipos-evento/{Id:int}/categoria"
+<PageTitle>Corregir categoría — SIGA</PageTitle>
+<AuthorizeView><Authorized><GestionCatalogoPanel Catalogo="@("tipos-evento")" Id="Id" Categoria="true" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code { [Parameter] public int Id { get; set; } }

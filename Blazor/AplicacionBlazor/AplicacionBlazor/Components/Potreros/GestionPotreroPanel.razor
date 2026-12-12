@@ -1,0 +1,61 @@
+@inject SesionWeb Sesion
+@inject IEstablecimientosApiService EstablecimientosApi
+@inject IPotrerosApiService Api
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<h1>@(PotreroId.HasValue ? "Editar potrero" : "Nuevo potrero")</h1>
+<p><a href="@RutaListado">Volver a potreros</a></p>
+@if (_cargando) { <p role="status">Cargando formulario...</p> }
+else if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+else if (_establecimiento is { } padre)
+{
+    <p>Empresa: <strong>@Sesion.EmpresaActual?.Nombre</strong> · Establecimiento: <strong>@padre.Nombre</strong></p>
+    <FormularioPotrero @key="(EmpresaId, EstablecimientoId, PotreroId)" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" Inicial="_potrero" OnGuardado="Guardado" OnCancelar="Cancelar" />
+}
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public int? PotreroId { get; set; }
+    private EstablecimientoDto? _establecimiento;
+    private PotreroDto? _potrero;
+    private CancellationTokenSource? _consulta;
+    private bool _cargando;
+    private bool _cerrado;
+    private string? _error;
+    private string RutaListado => $"/empresas/{EmpresaId}/establecimientos/{EstablecimientoId}/potreros";
+    protected override void OnInitialized() => Sesion.Cambio += CambioSesion;
+    protected override async Task OnParametersSetAsync()
+    {
+        _consulta?.Cancel(); _consulta?.Dispose(); _consulta = new();
+        var ct = _consulta.Token;
+        var empresa = EmpresaId; var padreId = EstablecimientoId; var id = PotreroId;
+        _establecimiento = null; _potrero = null; _error = null; _cargando = true;
+        try
+        {
+            if (!Sesion.PuedeGestionarPotreros) throw new ApiException("No tenés permiso para gestionar potreros.", System.Net.HttpStatusCode.Forbidden);
+            var padre = await EstablecimientosApi.ObtenerAsync(empresa, padreId, ct);
+            if (!id.HasValue && !padre.Activo) throw new ApiException("No se pueden crear potreros en un establecimiento inactivo.");
+            var dato = id.HasValue ? await Api.ObtenerAsync(empresa, padreId, id.Value, ct) : null;
+            if (!ct.IsCancellationRequested && Sesion.EmpresaActual?.EmpresaId == empresa) { _establecimiento = padre; _potrero = dato; }
+        }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+    private void Guardado(int id) => Navigation.NavigateTo($"{RutaListado}/{id}");
+    private void Cancelar() => Navigation.NavigateTo(PotreroId.HasValue ? $"{RutaListado}/{PotreroId}" : RutaListado);
+    private async void CambioSesion()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!_cerrado && Sesion.EmpresaActual?.EmpresaId != EmpresaId)
+                { _consulta?.Cancel(); _establecimiento = null; _potrero = null; if (Sesion.Autenticada) Navigation.NavigateTo("/establecimientos"); }
+            });
+        }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    public void Dispose() { _cerrado = true; Sesion.Cambio -= CambioSesion; _consulta?.Cancel(); _consulta?.Dispose(); }
+}

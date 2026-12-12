@@ -1,0 +1,64 @@
+<div class="top-row ps-3 navbar">
+    <div class="container-fluid">
+        <span class="navbar-brand"><img src="icon-192.png" alt="" class="logo-siga" />SIGA</span>
+    </div>
+</div>
+
+@inject SesionWeb Sesion
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<nav class="nav flex-column px-3 py-3">
+    <AuthorizeView>
+        <Authorized>
+            <a class="@Clase("empresas")" href="empresas">Empresas</a>
+            <a class="@Clase("establecimientos")" href="establecimientos">Establecimientos</a>
+            <a class="@Clase("catalogos")" href="catalogos">Catálogos</a>
+            <a class="@Clase("recursos")" href="recursos">Recursos de empresa</a>
+            @if (Sesion.EmpresaActual is { } empresa)
+            {
+                <a class="@Clase("problemas")" href="@($"empresas/{empresa.EmpresaId}/problemas-tratamientos")">Problemas y tratamientos</a>
+            }
+            <a class="@Clase("mi-contrasena")" href="mi-contrasena">Mi contraseña</a>
+            @if (Sesion.PuedeAdministrarUsuariosEmpresa) { <a class="@Clase("usuarios")" href="usuarios">Usuarios</a> }
+        </Authorized>
+        <NotAuthorized>
+            <a class="@Clase("login")" href="login">Ingresar</a>
+        </NotAuthorized>
+    </AuthorizeView>
+</nav>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Sesion.Cambio += Actualizar;
+        Navigation.LocationChanged += CambioDeRuta;
+    }
+
+    private string Clase(string seccion) => Seccion() == seccion ? "nav-link active" : "nav-link";
+
+    private string Seccion()
+    {
+        var ruta = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+        var partes = ruta.Split('/');
+        if (ruta.Contains("problemas-tratamientos")) return "problemas";
+        if (partes.Contains("establecimientos")) return "establecimientos";
+        if (partes.Contains("recursos")) return "recursos";
+        if (partes.Contains("usuarios")) return "usuarios";
+        return partes[0];
+    }
+
+    private void CambioDeRuta(object? sender, LocationChangedEventArgs e) => Actualizar();
+
+    private async void Actualizar()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+
+    public void Dispose()
+    {
+        Sesion.Cambio -= Actualizar;
+        Navigation.LocationChanged -= CambioDeRuta;
+    }
+}

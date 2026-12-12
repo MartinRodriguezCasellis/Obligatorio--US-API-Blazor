@@ -1,0 +1,4 @@
+@page "/empresas/{Id:int}/editar"
+<PageTitle>Editar empresa — SIGA</PageTitle>
+<AuthorizeView><Authorized><PanelEmpresas Id="Id" Gestion="true" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code { [Parameter] public int Id { get; set; } }

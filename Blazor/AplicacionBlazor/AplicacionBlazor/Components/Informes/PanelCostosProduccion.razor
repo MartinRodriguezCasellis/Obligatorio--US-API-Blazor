@@ -1,0 +1,64 @@
+<h1>Costos y producción</h1>
+<p><a href="@RutaCampania">Volver a la campaña</a> · <a href="@($"{RutaCampania}/historia")">Ver historia de la campaña</a></p>
+<div class="mb-3">
+    <label for="costos-seccion">Sección</label>
+    <select id="costos-seccion" class="form-select" value="@_seccion" @onchange="SeccionCambiada">
+        <option value="Tareas">Tareas</option><option value="Cosechas">Cosechas</option><option value="Cultivos">Cultivos</option>
+    </select>
+    <label for="costos-tamano">Filas por página</label>
+    <select id="costos-tamano" class="form-select" value="@_tamano" @onchange="TamanoCambiado">
+        <option value="5">5</option><option value="25">25</option><option value="50">50</option><option value="100">100</option>
+    </select>
+</div>
+@if (_cargando) { <p role="status">Cargando costos y producción...</p> }
+else if (_error is not null)
+{ <div role="alert" class="alert alert-danger">@_error</div><button class="btn btn-outline-secondary" @onclick="CargarAsync">Volver a consultar costos y producción</button> }
+else if (_datos is { } d)
+{
+    <p data-testid="contexto-costos">Empresa: <strong>@Referencia(d.Contexto.Empresa)</strong> · Establecimiento: <strong>@Referencia(d.Contexto.Establecimiento)</strong> · Potrero: <strong>@Referencia(d.Contexto.Potrero)</strong> · Campaña desde @d.Contexto.FechaInicio.ToString("dd/MM/yyyy") hasta @(d.Contexto.FechaFin?.ToString("dd/MM/yyyy") ?? "Sin fecha de fin") · @(d.Contexto.Activo ? "Activa" : "Inactiva")</p>
+    <section class="card card-body mb-3" aria-label="Resumen de campaña">
+        <h2>Resumen completo de la campaña</h2>
+        <dl>
+            <dt>Tareas válidas</dt><dd>@d.Resumen.TareasValidas</dd>
+            <dt>Tareas con costo conocido</dt><dd>@d.Resumen.TareasCostoConocido</dd>
+            <dt>Costos desconocidos</dt><dd data-testid="costos-desconocidos">@d.Resumen.TareasCostoDesconocido</dd>
+            <dt>Subtotal conocido UYU</dt><dd data-testid="subtotal-costos">$ @d.Resumen.SubtotalCostosConocidosUyu.ToString("0.00")</dd>
+            <dt>Cosechas consolidadas</dt><dd>@d.Resumen.CosechasConsolidadas</dd>
+            <dt>Suma física de producción (kg)</dt><dd data-testid="produccion-total">@d.Resumen.SumaFisicaProduccionKg.ToString("0.###")</dd>
+            <dt>Cultivos en curso</dt><dd>@d.Resumen.CultivosEnCurso</dd>
+            <dt>Cultivos cosechados</dt><dd>@d.Resumen.CultivosCosechados</dd>
+            <dt>Cultivos perdidos</dt><dd>@d.Resumen.CultivosPerdidos</dd>
+        </dl>
+        @if (d.Resumen.TareasCostoDesconocido > 0) { <p class="alert alert-info">Hay costos pendientes: el subtotal conocido no es el costo definitivo de la campaña. Cero es un costo conocido; «Sin informar» es desconocido.</p> }
+        <p>Resumen calculado por la API sobre toda la campaña, no solo esta página. Cada tarea válida cuenta una vez, incluidas canceladas. Jornadas y recursos no multiplican el costo.</p>
+        <p>La suma física de kg no es un rendimiento global: puede reunir distintos cultivos y destinos. El rendimiento individual usa la superficie histórica de cada cosecha.</p>
+        <p>Solo consolidan las cosechas válidas de tareas realizadas. Las preparadas o canceladas no aportan producción. Un cultivo perdido o pendiente no equivale a una cosecha real de cero kg.</p>
+    </section>
+    @if (d.Tareas.Count + d.Cosechas.Count + d.Cultivos.Count == 0) { <p role="status">No hay registros en esta página de la sección.</p> }
+    else
+    {
+        <div class="table-responsive"><table class="table table-striped" aria-label="Costos y producción">
+        @if (d.Seccion == "Tareas")
+        {
+            <thead><tr><th>Tarea</th><th>Tipo</th><th>Contratista</th><th>Estado</th><th>Costo declarado UYU</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var t in d.Tareas)
+            { <tr @key="t.Id"><td class="descripcion-tarea">@t.Descripcion</td><td>@Referencia(t.Tipo)</td><td>@(t.Contratista is null ? "Sin contratista" : Referencia(t.Contratista))</td><td>@t.Estado</td><td>@(t.CostoTotal.HasValue ? "$ " + t.CostoTotal.Value.ToString("0.00") : "Sin informar")</td><td><a href="@($"{RutaCampania}/tareas/{t.Id}")">Ver tarea</a></td></tr> }</tbody>
+        }
+        else if (d.Seccion == "Cosechas")
+        {
+            <thead><tr><th>Tarea</th><th>Cultivo</th><th>Destino</th><th>Producción (kg)</th><th>Superficie histórica (ha)</th><th>Rendimiento individual (kg/ha)</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var c in d.Cosechas)
+            { <tr @key="c.TareaId"><td class="descripcion-tarea">@c.DescripcionTarea</td><td>@Referencia(c.Cultivo) @if (!c.CampaniaCultivoActivo) { <span>(referencia de campaña inactiva)</span> }</td><td>@c.Destino</td><td>@c.ProduccionKg.ToString("0.###")</td><td>@c.SuperficieCosechadaHa.ToString("0.####")</td><td>@c.RendimientoKgHa.ToString()</td><td><a href="@($"{RutaCampania}/tareas/{c.TareaId}")">Ver tarea de cosecha</a></td></tr> }</tbody>
+        }
+        else if (d.Seccion == "Cultivos")
+        {
+            <thead><tr><th>Cultivo</th><th>Estado</th><th>Fecha de fin</th><th>Observaciones</th><th>Consulta</th></tr></thead>
+            <tbody>@foreach (var c in d.Cultivos)
+            { <tr @key="c.CampaniaCultivoId"><td>@Referencia(c.Cultivo)</td><td>@c.Estado</td><td>@(c.FechaFin?.ToString("dd/MM/yyyy") ?? "Sin fecha de fin")</td><td class="descripcion-tarea">@(c.Observaciones ?? "Sin observaciones")</td><td><a href="@RutaCampania">Ver cultivo en la campaña</a></td></tr> }</tbody>
+        }
+        </table></div>
+    }
+    <p role="status">Página @d.Pagina · @d.Total registros en la sección</p>
+    <button class="btn btn-outline-primary" disabled="@(d.Pagina <= 1)" @onclick="() => PaginaAsync(_pagina - 1)">Página anterior</button>
+    <button class="btn btn-outline-primary" disabled="@((long)d.Pagina * d.TamanoPagina >= d.Total || d.Pagina >= 1000000)" @onclick="() => PaginaAsync(_pagina + 1)">Página siguiente</button>
+}

@@ -1,0 +1,4 @@
+.cabecera-sesion { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; width: 100%; }
+.selector-empresa { width: auto; max-width: 20rem; }
+.confirmacion-contexto { width: 100%; margin-top: .5rem; }
+.sin-empresa { border: 2px solid var(--siga-on-primary); background-color: var(--siga-yellow); font-weight: 600; }

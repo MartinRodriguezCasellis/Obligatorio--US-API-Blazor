@@ -1,0 +1,44 @@
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptions<OpcionesMapa> Opciones
+@implements IAsyncDisposable
+
+<div class="mapa-punto" @ref="_elemento" role="region" aria-label="Mapa de ubicación de tarea"></div>
+@if (_error is not null) { <p role="status" class="alert alert-warning">@_error Los campos numéricos siguen disponibles.</p> }
+@if (_sinFondo) { <p role="status" class="alert alert-warning">No se pudo cargar el fondo. La ubicación y el formulario se conservan.</p> }
+@if (Editable) { <p class="form-text">Pulsá el mapa para elegir el punto con seis decimales, o usá los campos numéricos. El polígono es solo una referencia.</p> }
+
+@code {
+    [Parameter] public decimal? Latitud { get; set; }
+    [Parameter] public decimal? Longitud { get; set; }
+    [Parameter] public bool Editable { get; set; }
+    [Parameter] public JsonElement? Poligono { get; set; }
+    [Parameter] public EventCallback<PuntoTarea> OnSeleccionado { get; set; }
+    private ElementReference _elemento;
+    private MapaPuntoInterop? _interop;
+    private DotNetObjectReference<MapaPunto>? _referencia;
+    private bool _cerrado, _actualizar, _sinFondo, _iniciado;
+    private string? _error;
+    protected override void OnParametersSet() => _actualizar = true;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_cerrado) return;
+        try
+        {
+            if (firstRender)
+            {
+                _interop = new(JS); _referencia = DotNetObjectReference.Create(this);
+                await _interop.InicializarAsync(_elemento, Poligono, Opciones.Value, _referencia);
+                _iniciado = true; _actualizar = true;
+            }
+            if (!_cerrado && _iniciado && _actualizar && _interop is not null)
+            { _actualizar = false; await _interop.ActualizarAsync(Latitud, Longitud, Editable); }
+        }
+        catch (JSException) { if (!_cerrado) { _error = "No se pudo iniciar o actualizar el mapa."; await InvokeAsync(StateHasChanged); } }
+    }
+    [JSInvokable] public async Task Seleccionar(decimal latitud, decimal longitud)
+    { if (!_cerrado && Editable) await InvokeAsync(() => OnSeleccionado.InvokeAsync(new(latitud, longitud))); }
+    [JSInvokable] public async Task FondoNoDisponible()
+    { if (!_cerrado) await InvokeAsync(() => { _sinFondo = true; StateHasChanged(); }); }
+    public async ValueTask DisposeAsync()
+    { _cerrado = true; if (_interop is not null) await _interop.DisposeAsync(); _referencia?.Dispose(); }
+}

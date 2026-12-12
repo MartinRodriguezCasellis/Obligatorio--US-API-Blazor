@@ -1,0 +1,29 @@
+@inject IUsuariosEmpresaApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body my-3">
+    <h2>Incorporar usuario</h2>
+    <p>Email y rol son necesarios. La API decide si crea una cuenta o utiliza una existente.</p>
+    <p>Solo para una cuenta nueva: completá nombre (hasta 150 caracteres) y contraseña inicial (8 a 128 caracteres, sin recorte). Si la cuenta existe, podés dejarlos vacíos: su nombre, contraseña y accesos anteriores se conservan, aunque completes esos campos.</p>
+    @if (_cargando) { <p role="status">Cargando roles asignables...</p> }
+    @if (!_cargando && _roles.Count == 0 && _error is null) { <p role="status" class="alert alert-info">No hay roles asignables disponibles. Consultá con un administrador; no se crearán roles automáticamente.</p> }
+    <EditForm EditContext="_contexto" OnValidSubmit="GuardarAsync" FormName="incorporacion-usuario" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+        <fieldset disabled="@(_guardando || _cargando || _bloqueado)">
+            <div class="mb-3"><label for="email-incorporacion">Email del usuario</label><InputText id="email-incorporacion" class="form-control" autocomplete="off" @bind-Value="_datos.Email" /><ValidationMessage For="() => _datos.Email" /></div>
+            <div class="mb-3"><label for="rol-incorporacion">Rol en esta empresa</label><InputSelect id="rol-incorporacion" class="form-select" @bind-Value="_datos.RolId"><option value="0">Seleccioná un rol</option>@foreach (var rol in _roles) { <option @key="rol.RolId" value="@rol.RolId">@rol.Nombre</option> }</InputSelect><ValidationMessage For="() => _datos.RolId" /></div>
+            <div class="mb-3"><label for="nombre-incorporacion">Nombre completo (solo cuenta nueva)</label><InputText id="nombre-incorporacion" class="form-control" autocomplete="off" @bind-Value="_datos.NombreCompleto" /><ValidationMessage For="() => _datos.NombreCompleto" /></div>
+            <div class="mb-3"><label for="password-incorporacion">Contraseña inicial (solo cuenta nueva)</label><InputText id="password-incorporacion" type="password" class="form-control" autocomplete="new-password" @bind-Value="_datos.Password" /><ValidationMessage For="() => _datos.Password" /></div>
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _cargando || _bloqueado || _confirmar || _roles.Count == 0)">@(_guardando ? "Incorporando..." : "Confirmar incorporación")</button>
+        </fieldset>
+        <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? "Consultar estado actual" : "Cancelar incorporación")</button>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartar la incorporación?</p><button class="btn btn-warning" @onclick="DescartarAsync">Descartar incorporación</button><button class="btn btn-secondary" @onclick="() => _confirmar = false">Seguir editando</button></div>
+    }
+</section>

@@ -1,0 +1,19 @@
+@inject SesionWeb Sesion
+@inject IEstablecimientosApiService EstablecimientosApi
+@inject IPotrerosApiService PotrerosApi
+@inject ICampaniasApiService CampaniasApi
+@inject IEventosApiService Api
+@inject ITiposEventoApiService TiposApi
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@(EventoId.HasValue ? "Corregir evento" : "Nuevo evento")</h1>
+<p><a href="@RutaOrigen">@(EventoId.HasValue ? "Volver al evento" : "Volver a eventos")</a></p>
+@if (_cargando) { <p role="status">Cargando formulario de evento...</p> }
+else if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+else if (_establecimiento is { } padre && _potrero is { } potrero && _campania is { } campania)
+{
+    <ContextoEvento EmpresaId="EmpresaId" Establecimiento="padre" Potrero="potrero" Campania="campania" />
+    @if (_tipos.Count == 0) { <p role="status">No hay tipos de evento activos disponibles. Consultá con un administrador; no se crearán datos automáticamente.</p> }
+    else { <FormularioEvento @key="(EmpresaId, EstablecimientoId, PotreroId, CampaniaId, EventoId)" EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" PotreroId="PotreroId" CampaniaId="CampaniaId" Original="_evento" Tipos="_tipos" OnGuardado="Guardado" OnCancelar="Cancelar" /> }
+}

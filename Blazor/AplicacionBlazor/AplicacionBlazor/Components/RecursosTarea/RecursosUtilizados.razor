@@ -1,0 +1,77 @@
+@inject IRecursosTareaApiService Api
+@inject ITareasApiService Tareas
+@inject ICampaniasApiService Campanias
+@inject IInsumosApiService InsumosApi
+@inject IMaquinariasApiService MaquinariasApi
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section aria-label="Recursos utilizados de la tarea" class="card card-body mb-3">
+    <h2>Recursos utilizados de la tarea</h2>
+    <p>Estos datos corresponden a la tarea completa. Agregar recursos en una jornada suma consumo; corregir aquí establece el total deseado. Corregir o inactivar jornadas no descuenta recursos.</p>
+    @if (_cargando) { <p>Cargando recursos utilizados...</p> }
+    else if (_tarea is not null)
+    {
+        <h3>Insumos utilizados</h3>
+        @if (_insumos.Count == 0) { <p>No hay insumos utilizados activos.</p> }
+        else
+        {
+            <table class="table" aria-label="Insumos utilizados"><thead><tr><th>Insumo</th><th>Cantidad total</th><th>Unidad</th>@if (Gestion) { <th>Acciones</th> }</tr></thead>
+                <tbody>@foreach (var i in _insumos)
+                { <tr @key="i.InsumoId"><td>@i.Nombre</td><td>@i.Cantidad.ToString("0.###")</td><td>@i.UnidadMedida</td>@if (Gestion) { <td><button class="btn btn-outline-primary" disabled="@(_guardando || _modo is not null || _bloqueado || _opcionesCargando)" @onclick="() => AbrirAsync(true, i.InsumoId)">Corregir total de @i.Nombre</button><button class="btn btn-outline-danger" disabled="@(_guardando || _modo is not null || _bloqueado)" @onclick="() => PedirRetirada(true, i.InsumoId, i.Nombre)">Retirar uso de @i.Nombre</button></td> }</tr> }</tbody>
+            </table>
+        }
+        <h3>Maquinaria utilizada</h3>
+        @if (_maquinas.Count == 0) { <p>No hay maquinaria utilizada activa.</p> }
+        else
+        {
+            <table class="table" aria-label="Maquinaria utilizada"><thead><tr><th>Máquina</th><th>Identificación</th>@if (Gestion) { <th>Acciones</th> }</tr></thead>
+                <tbody>@foreach (var m in _maquinas)
+                { <tr @key="m.MaquinariaId"><td>@m.Nombre</td><td>@(m.Identificacion ?? "Sin informar")</td>@if (Gestion) { <td><button class="btn btn-outline-danger" disabled="@(_guardando || _modo is not null || _bloqueado)" @onclick="() => PedirRetirada(false, m.MaquinariaId, m.Nombre)">Retirar uso de @m.Nombre</button></td> }</tr> }</tbody>
+            </table>
+        }
+        @if (Gestion)
+        {
+            <p><button class="btn btn-outline-primary" disabled="@(_guardando || _modo is not null || _bloqueado || _opcionesCargando)" @onclick="() => AbrirAsync(true)">Establecer total de otro insumo</button>
+            <button class="btn btn-outline-primary" disabled="@(_guardando || _modo is not null || _bloqueado || _opcionesCargando)" @onclick="() => AbrirAsync(false)">Incorporar maquinaria utilizada</button></p>
+        }
+        else if (PermitirGestion) { <p>Corregir recursos requiere AG/AE/IA autorizado, tarea activa EnCurso, campaña activa y abierta y alguna jornada activa.</p> }
+        @if (_opcionesCargando) { <p>Cargando el recurso y sus opciones...</p> }
+        @if (_modo is not null && _edicion is not null)
+        {
+            <EditForm EditContext="_edicion" OnSubmit="GuardarAsync" FormName="recursos-tarea" novalidate>
+                <DataAnnotationsValidator /><ValidationSummary /><NavigationLock ConfirmExternalNavigation="@_edicion.IsModified()" />
+                <fieldset disabled="@(_guardando || _bloqueado)">
+                    @if (_modo == "insumo")
+                    {
+                        <p>Se guardará el total deseado del insumo en esta tarea. No se suma esta cifra al acumulado. Los demás recursos conservan sus valores.</p>
+                        @if (_original is { } original) { <p>Insumo: @original.Nombre. Unidad: @original.UnidadMedida. Total consultado: @original.Cantidad.ToString("0.###").</p> }
+                        else
+                        {
+                            <label for="total-insumo">Insumo para establecer total</label><InputSelect id="total-insumo" class="form-select" @bind-Value="_seleccion.RecursoId"><option value="0">Seleccioná un insumo activo</option>@foreach (var i in _opcionesInsumo) { <option @key="i.Id" value="@i.Id">@i.Nombre (@i.UnidadMedida)</option> }</InputSelect><ValidationMessage For="() => _seleccion.RecursoId" />
+                            @if (_opcionesInsumo.Count == 0) { <p>No hay insumos activos para nuevas selecciones.</p> }
+                            <p>Unidad: @(_opcionesInsumo.FirstOrDefault(i => i.Id == _seleccion.RecursoId)?.UnidadMedida ?? "Seleccioná un insumo")</p>
+                        }
+                        <label for="cantidad-total">Cantidad total deseada</label><InputNumber id="cantidad-total" class="form-control" step="0.001" @bind-Value="_cantidad.CantidadTotal" /><ValidationMessage For="() => _cantidad.CantidadTotal" />
+                        <p>Debe ser positiva y admitir hasta tres decimales. Para retirar un uso, cancelá y elegí Retirar uso; no guardes cero.</p>
+                    }
+                    else
+                    {
+                        <label for="total-maquinaria">Maquinaria para incorporar</label><InputSelect id="total-maquinaria" class="form-select" @bind-Value="_seleccion.RecursoId"><option value="0">Seleccioná maquinaria activa</option>@foreach (var m in _opcionesMaquina) { <option @key="m.Id" value="@m.Id">@m.Nombre@(m.Identificacion is null ? "" : $" ({m.Identificacion})")</option> }</InputSelect><ValidationMessage For="() => _seleccion.RecursoId" />
+                        @if (_opcionesMaquina.Count == 0) { <p>No hay maquinaria activa para nuevas selecciones.</p> }
+                        <p>Se asegura que esta máquina esté incluida. Las demás no se retiran por omisión.</p>
+                    }
+                    <button class="btn btn-success" type="submit" disabled="@(_guardando || _bloqueado || _descartar || _original is null && (_modo == "insumo" ? _opcionesInsumo.Count == 0 : _opcionesMaquina.Count == 0))">@(_guardando ? "Guardando recurso..." : "Guardar recurso de la tarea")</button>
+                </fieldset>
+                <button class="btn btn-secondary" type="button" disabled="@_guardando" @onclick="Cancelar">Cancelar corrección de recursos</button>
+            </EditForm>
+        }
+        @if (_descartar) { <div role="alert" class="alert alert-warning"><p>Hay cambios de recursos sin guardar. ¿Querés descartarlos?</p><button class="btn btn-warning" @onclick="Descartar">Descartar corrección de recursos</button><button class="btn btn-secondary" @onclick="() => _descartar = false">Seguir corrigiendo recursos</button></div> }
+        @if (_retirada is { } retirada)
+        { <div role="alert" class="alert alert-warning"><p>¿Confirmás retirar el uso de @retirada.Nombre? Conserva la asociación histórica y las jornadas. No elimina el recurso del catálogo ni descuenta una jornada.</p><button class="btn btn-danger" disabled="@(_guardando || _bloqueado)" @onclick="RetirarAsync">@(_guardando ? "Retirando uso..." : "Confirmar retirada de uso")</button><button class="btn btn-secondary" disabled="@_guardando" @onclick="() => _retirada = null">Cancelar retirada de uso</button></div> }
+    }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p><button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ConsultarEstadoAsync">Consultar totales actuales</button> }
+    @if (_mensaje is not null) { <p class="alert alert-info" data-testid="resultado-recursos">@_mensaje</p> }
+    @if (_historico is not null) { <button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ConsultarHistoricoAsync">Consultar uso retirado</button> }
+</section>

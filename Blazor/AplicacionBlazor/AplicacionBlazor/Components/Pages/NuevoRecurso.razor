@@ -1,0 +1,3 @@
+@page "/empresas/{EmpresaId:int}/recursos/{Recurso}/nuevo"
+<AuthorizeView><Authorized><PanelRecursos EmpresaId="EmpresaId" Recurso="@Recurso" Modo="nuevo" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code { [Parameter] public int EmpresaId { get; set; } [Parameter] public string Recurso { get; set; } = ""; }

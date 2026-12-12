@@ -1,0 +1,12 @@
+@page "/empresas/{EmpresaId:int}/establecimientos/{EstablecimientoId:int}/editar"
+
+<PageTitle>Editar establecimiento — SIGA</PageTitle>
+<AuthorizeView>
+    <Authorized><DetalleEstablecimientoPanel EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" Editando="true" /></Authorized>
+    <NotAuthorized><IrALogin /></NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+}

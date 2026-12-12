@@ -1,0 +1,64 @@
+@using AplicacionBlazor.DTOs.Evaluacion
+@inject IEvaluacionesApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section aria-label="Evaluaciones de tarea" class="card card-body my-3">
+    <h2>Evaluaciones del efecto</h2>
+    <p>Comprueban el efecto sobre el evento de origen. Una visita nueva registra otra evaluación; corregir subsana un error. No cambian el estado, costo ni cierre de la tarea.</p>
+    @if (_cargando) { <p role="status">Cargando evaluaciones...</p> }
+    else if (_errorCarga is not null) { <p role="alert" class="alert alert-danger">@_errorCarga</p> }
+    else
+    {
+        <h3>Evaluación actual</h3>
+        @if (Tarea.EvaluacionActual is { } actual)
+        { <p data-testid="evaluacion-actual"><a href="@Enlace(actual.Id)">@Resultado(actual.Resultado)</a> · @FechasEventos.Mostrar(actual.FechaHoraEvaluacion)</p> }
+        else { <p data-testid="evaluacion-actual">Sin evaluación actual. No significa que el tratamiento haya fracasado.</p> }
+        <h3>Historial de comprobaciones activas</h3>
+        <p>El listado muestra activas. Una evaluación inactiva sigue consultable mediante su enlace conocido; no hay un filtro para descubrir todas las bajas.</p>
+        @if (_lista.Count == 0) { <p role="status">No hay evaluaciones activas de esta tarea.</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table" data-testid="historial-evaluaciones"><thead><tr><th>Resultado</th><th>Fecha de comprobación</th><th>Evaluada por</th></tr></thead><tbody>
+                @foreach (var item in _lista) { <tr @key="item.Id"><td><a href="@Enlace(item.Id)">@Resultado(item.Resultado)</a></td><td>@FechasEventos.Mostrar(item.FechaHoraEvaluacion)</td><td>@Autor(item.EvaluadaPorId)</td></tr> }
+            </tbody></table></div>
+        }
+        @if (_seleccion is { } dato)
+        {
+            <article aria-label="Detalle de evaluación">
+                <h3>Detalle de evaluación</h3>
+                <dl><dt>Resultado</dt><dd data-testid="resultado-evaluacion">@Resultado(dato.Resultado)</dd><dt>Fecha de comprobación</dt><dd data-testid="fecha-evaluacion">@FechasEventos.Mostrar(dato.FechaHoraEvaluacion)</dd><dt>Evaluada por</dt><dd data-testid="autor-evaluacion">@Autor(dato.EvaluadaPorId)</dd><dt>Actividad de la evaluación</dt><dd>@(dato.Activo ? "Activa" : "Inactiva; se conserva la historia")</dd><dt>Observaciones</dt><dd class="descripcion-tarea" data-testid="observaciones-evaluacion">@(dato.Observaciones ?? "Sin observaciones")</dd></dl>
+                <p><a href="@RutaTarea">Volver al detalle de tarea</a> · <a href="@Enlace(dato.Id)">Enlace de esta evaluación</a></p>
+                @if (Gestion && dato.Activo)
+                { <button class="btn btn-primary" disabled="@Ocupada" @onclick="() => Abrir(dato)">Corregir evaluación</button> <button class="btn btn-outline-danger" disabled="@Ocupada" @onclick="() => _confirmarBaja = true">Inactivar evaluación</button> }
+            </article>
+        }
+        @if (Gestion) { <p class="mt-3"><button class="btn btn-success" disabled="@Ocupada" @onclick="() => Abrir(null)">Nueva evaluación</button></p> }
+        else { <p>La gestión requiere AG/AE/IA, empresa y campaña activas, tarea activa Realizada, evento de origen y alguna jornada activa. La campaña puede estar cerrada. La API vuelve a comprobar estas condiciones.</p> }
+        @if (_confirmarBaja)
+        {
+            <div role="alert" class="alert alert-warning"><p>¿Confirmás la baja lógica de esta evaluación? Conserva su historia. La API recalculará la evaluación actual sin cambiar la tarea.</p><button class="btn btn-danger" disabled="@_guardando" @onclick="BajarAsync">Confirmar baja de evaluación</button> <button class="btn btn-secondary" disabled="@_guardando" @onclick="() => _confirmarBaja = false">Cancelar baja de evaluación</button></div>
+        }
+        @if (_contexto is not null && _modelo is not null)
+        {
+            <EditForm EditContext="_contexto" OnSubmit="GuardarAsync" FormName="evaluacion" novalidate>
+                <DataAnnotationsValidator /><ValidationSummary /><NavigationLock ConfirmExternalNavigation="@_contexto.IsModified()" />
+                <p>@(_original is null ? "Nueva comprobación" : "Corrección del registro; conserva tarea y autor originales")</p>
+                <fieldset disabled="@(_guardando || _bloqueado || _descartar)">
+                    <div class="mb-3"><label for="evaluacion-fecha">Fecha y hora de evaluación</label><InputDate id="evaluacion-fecha" class="form-control" Type="InputDateType.DateTimeLocal" step="1" @bind-Value="_fechaLocal" @bind-Value:after="FechaModificada" /><ValidationMessage For="() => _modelo.FechaHoraEvaluacion" /></div>
+                    <p>America/Montevideo, precisión de segundos. No puede preceder a la última jornada activa. Puede ser posterior al cierre de campaña; no se usa la hora de confirmación del cierre como límite.</p>
+                    @if (Desfases.Count > 1) { <label for="evaluacion-desfase">Ocurrencia de la hora repetida</label><select id="evaluacion-desfase" class="form-select" value="@_desfase" @onchange="ElegirDesfase"><option value="">Seleccioná cuál de las dos horas corresponde</option>@foreach (var d in Desfases) { <option value="@d.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)">@FechasEventos.Desfase(d)</option> }</select> }
+                    <div class="mb-3"><label for="evaluacion-resultado">Resultado de evaluación</label><InputSelect id="evaluacion-resultado" class="form-select" @bind-Value="_modelo.Resultado"><option value="">Seleccioná un resultado</option><option value="Resuelto">Resuelto</option><option value="Parcial">Parcial</option><option value="NoResuelto">No resuelto</option><option value="NoConcluyente">No concluyente</option></InputSelect><ValidationMessage For="() => _modelo.Resultado" /></div>
+                    <div class="mb-3"><label for="evaluacion-observaciones">Observaciones de evaluación (opcional)</label><InputTextArea id="evaluacion-observaciones" class="form-control" rows="4" @bind-Value="_modelo.Observaciones" /><ValidationMessage For="() => _modelo.Observaciones" /></div>
+                    <p>Hasta 65535 bytes UTF-8. No se recortan ni truncan las observaciones.</p>
+                    <button class="btn btn-success" type="submit">@(_guardando ? "Guardando evaluación..." : _original is null ? "Guardar evaluación" : "Guardar corrección de evaluación")</button>
+                </fieldset>
+                <button class="btn btn-outline-secondary mt-2" type="button" disabled="@_guardando" @onclick="CancelarAsync">Cancelar formulario de evaluación</button>
+            </EditForm>
+        }
+        @if (_descartar) { <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar. ¿Querés descartarlos?</p><button class="btn btn-warning" @onclick="CerrarFormulario">Descartar evaluación</button> <button class="btn btn-secondary" @onclick="() => _descartar = false">Seguir evaluando</button></div> }
+    }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_bloqueado || _errorCarga is not null) { <button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ConsultarAsync">Consultar estado de evaluaciones</button> }
+</section>

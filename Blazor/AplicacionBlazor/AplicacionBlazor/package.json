@@ -1,0 +1,12 @@
+{
+  "name": "siga-blazor-mapas",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "vendor:mapas": "node scripts/copiar-mapas.mjs"
+  },
+  "dependencies": {
+    "@geoman-io/leaflet-geoman-free": "2.20.6",
+    "leaflet": "1.9.4"
+  }
+}

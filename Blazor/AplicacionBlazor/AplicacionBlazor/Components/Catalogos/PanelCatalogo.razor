@@ -1,0 +1,54 @@
+@inject ICultivosApiService Cultivos
+@inject ITiposEventoApiService TiposEvento
+@inject ITiposTareaApiService TiposTarea
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@Titulo</h1>
+<p>Catálogo global, compartido por todas las empresas. La empresa seleccionada no filtra estos datos.</p>
+<a href="/catalogos">Volver a Catálogos</a>
+@if (_cargando) { <p role="status">Cargando catálogo...</p> }
+else if (_error is not null)
+{
+    <p role="alert" class="alert alert-danger">@_error</p>
+    <button class="btn btn-outline-primary" @onclick="CargarAsync">Consultar estado actual</button>
+    <a class="btn btn-link" href="@Ruta">Volver al listado</a>
+}
+else if (_detalle is { } dato)
+{
+    <h2>@dato.Nombre</h2>
+    <dl><dt>Actividad</dt><dd>@(dato.Activo ? "Activo" : "Inactivo")</dd>
+        @if (dato.Categoria is not null) { <dt>Categoría</dt><dd>@dato.Categoria</dd> }
+        @if (dato.Codigo is not null) { <dt>Código estable</dt><dd>@dato.Codigo</dd> }
+    </dl>
+    <fieldset disabled="@_bajando">
+        <a class="btn btn-outline-secondary" href="@Ruta">Volver al listado</a>
+        @if (Sesion.PuedeGestionarCatalogos)
+        {
+            <a class="btn btn-primary ms-2" href="@($"{Ruta}/{dato.Id}/editar")">Editar nombre</a>
+            @if (Catalogo == "tipos-evento") { <a class="btn btn-outline-primary ms-2" href="@($"{Ruta}/{dato.Id}/categoria")">Corregir categoría</a> }
+            @if (dato.Activo) { <button class="btn btn-outline-danger ms-2" @onclick="() => _confirmar = true">Dar de baja</button> }
+        }
+    </fieldset>
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning mt-3">
+            <p>La baja conserva el registro y sus referencias históricas. Dejará de ofrecerse para nuevas selecciones. ¿Confirmás la baja de @dato.Nombre?</p>
+            <button class="btn btn-danger" disabled="@_bajando" @onclick="DarDeBajaAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja")</button>
+            <button class="btn btn-secondary ms-2" disabled="@_bajando" @onclick="() => _confirmar = false">Cancelar baja</button>
+        </div>
+    }
+}
+else
+{
+    @if (Sesion.PuedeGestionarCatalogos) { <a class="btn btn-primary my-3" href="@($"{Ruta}/nuevo")">Nuevo registro</a> }
+    @if (_lista.Count == 0) { <p>El catálogo no tiene registros activos.</p> }
+    else
+    {
+        <table class="table"><thead><tr><th>Nombre</th>@if (Catalogo == "tipos-evento") { <th>Categoría</th> }@if (Catalogo == "tipos-tarea") { <th>Código</th> }<th>Actividad</th></tr></thead>
+        <tbody>@foreach (var fila in _lista)
+        { <tr @key="fila.Id"><td><a href="@($"{Ruta}/{fila.Id}")">@fila.Nombre</a></td>@if (Catalogo == "tipos-evento") { <td>@fila.Categoria</td> }@if (Catalogo == "tipos-tarea") { <td>@fila.Codigo</td> }<td>@(fila.Activo ? "Activo" : "Inactivo")</td></tr> }</tbody></table>
+    }
+}

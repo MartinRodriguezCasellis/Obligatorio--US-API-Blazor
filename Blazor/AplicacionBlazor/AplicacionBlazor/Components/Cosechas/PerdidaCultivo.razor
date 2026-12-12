@@ -1,0 +1,25 @@
+@using AplicacionBlazor.DTOs.Cosecha
+@inject ICosechasApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section class="card card-body my-3" aria-label="Declarar pérdida de cultivo">
+    <h3>Pérdida de @Nombre</h3>
+    <p>Declara Perdido este cultivo sin crear una cosecha ni cancelar tareas. Si es el último, la API comprobará tareas, costos y fechas antes de cerrar la campaña. Un rechazo conserva los estados anteriores.</p>
+    <EditForm EditContext="_edicion" OnSubmit="RevisarAsync" FormName="perdida-cultivo" novalidate>
+        <DataAnnotationsValidator /><ValidationSummary /><NavigationLock ConfirmExternalNavigation="@_edicion.IsModified()" />
+        <fieldset disabled="@(_guardando || _bloqueado || _confirmar || _descartar)">
+            <div class="mb-3"><label for="perdida-fecha">Fecha de fin por pérdida</label><InputDate id="perdida-fecha" class="form-control" @bind-Value="_modelo.FechaFin" /><ValidationMessage For="() => _modelo.FechaFin" /></div>
+            <p>Fecha agrícola local, sin hora ni conversión de zona. Debe respetar el período de campaña y sus hechos.</p>
+            <div class="mb-3"><label for="perdida-motivo">Motivo de la pérdida</label><InputTextArea id="perdida-motivo" class="form-control" rows="4" @bind-Value="_modelo.Observaciones" /><ValidationMessage For="() => _modelo.Observaciones" /></div>
+            <p>El motivo se agrega a las observaciones del cultivo sin recortarlo; el texto completo debe caber en 65535 bytes UTF-8.</p>
+            <button type="submit" class="btn btn-warning">Revisar declaración de pérdida</button>
+        </fieldset>
+        <button type="button" class="btn btn-outline-secondary mt-2" disabled="@_guardando" @onclick="CancelarAsync">Volver sin declarar pérdida</button>
+    </EditForm>
+    @if (_confirmar) { <div role="alert" class="alert alert-warning"><p>¿Confirmás declarar Perdido el cultivo @Nombre con fecha @_modelo.FechaFin?.ToString("dd/MM/yyyy")? No equivale a cancelar una tarea y no se puede reabrir desde esta pantalla.</p><p class="descripcion-tarea">@_modelo.Observaciones</p><button class="btn btn-danger" disabled="@_guardando" @onclick="GuardarAsync">@(_guardando ? "Declarando pérdida..." : "Confirmar pérdida del cultivo")</button> <button class="btn btn-secondary" disabled="@_guardando" @onclick="() => _confirmar = false">Volver al motivo de pérdida</button></div> }
+    @if (_descartar) { <div role="alert" class="alert alert-warning"><p>Hay cambios sin guardar.</p><button class="btn btn-warning" @onclick="CerrarAsync">Descartar pérdida</button> <button class="btn btn-secondary" @onclick="() => _descartar = false">Seguir editando pérdida</button></div> }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_bloqueado) { <button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ConsultarAsync">Consultar campaña actual</button> }
+</section>

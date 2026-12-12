@@ -1,0 +1,120 @@
+@inject SesionWeb Sesion
+@inject IEstablecimientosApiService Api
+@implements IDisposable
+
+<h1>Establecimientos</h1>
+@{ var acceso = Sesion.Acceso; var empresa = Sesion.EmpresaActual; }
+@if (acceso is null || !Sesion.Autenticada)
+{
+    <IrALogin />
+}
+else if (acceso.Empresas.Count == 0)
+{
+    <p role="status" class="alert alert-info">No tenés empresas disponibles. Consultá con un administrador para revisar tus accesos.</p>
+}
+else if (empresa is null)
+{
+    <p role="status" class="alert alert-info">Seleccioná una empresa para ver sus establecimientos.</p>
+}
+else
+{
+    <p class="text-muted">Empresa: <strong>@empresa.Nombre</strong></p>
+    @if (_mensaje is not null) { <p role="status" class="alert alert-success">@_mensaje</p> }
+    @if (_mostrarAlta && Sesion.PuedeCrearEstablecimientos)
+    {
+        <FormularioEstablecimiento @key="empresa.EmpresaId" EmpresaId="empresa.EmpresaId" OnCreado="Creado" OnCancelar="CancelarAlta" />
+    }
+    else if (Sesion.PuedeCrearEstablecimientos)
+    {
+        <button type="button" class="btn btn-primary mb-3" disabled="@_cargando" @onclick="() => _mostrarAlta = true">Nuevo establecimiento</button>
+    }
+    @if (_cargando)
+    {
+        <p role="status">Cargando establecimientos...</p>
+    }
+    else if (_error is not null)
+    {
+        <div role="alert" class="alert alert-danger">
+            <p>@_error</p>
+            <button type="button" class="btn btn-outline-danger" @onclick="CargarAsync">Volver a consultar</button>
+        </div>
+    }
+    else if (_lista.Count == 0)
+    {
+        <p role="status">No hay establecimientos registrados en esta empresa.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <caption>Establecimientos de @empresa.Nombre</caption>
+                <thead><tr><th>Nombre</th><th>Ubicación</th><th>Superficie (ha)</th><th>Latitud</th><th>Longitud</th></tr></thead>
+                <tbody>
+                    @foreach (var item in _lista)
+                    {
+                        <tr @key="item.Id"><td><a href="@($"/empresas/{empresa.EmpresaId}/establecimientos/{item.Id}")">@item.Nombre</a></td><td>@item.Ubicacion</td><td>@item.SuperficieHa.ToString("0.####")</td><td>@item.Latitud?.ToString("0.######")</td><td>@item.Longitud?.ToString("0.######")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private IReadOnlyList<EstablecimientoDto> _lista = [];
+    private CancellationTokenSource? _consulta;
+    private int? _empresaCargada;
+    private bool _mostrarAlta;
+    private bool _cargando;
+    private bool _cerrado;
+    private string? _error;
+    private string? _mensaje;
+
+    protected override async Task OnInitializedAsync() { Sesion.Cambio += CambioSesion; await CargarAsync(); }
+    private async void CambioSesion()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (!_cerrado && _empresaCargada != Sesion.EmpresaActual?.EmpresaId)
+                {
+                    _mostrarAlta = false; _mensaje = null;
+                    await CargarAsync();
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (Exception e) { await DispatchExceptionAsync(e); }
+    }
+    private async Task CargarAsync()
+    {
+        _consulta?.Cancel(); _consulta?.Dispose();
+        _consulta = new();
+        var ct = _consulta.Token;
+        var empresa = Sesion.EmpresaActual?.EmpresaId;
+        _empresaCargada = empresa;
+        _lista = []; _error = null; _cargando = empresa.HasValue;
+        await InvokeAsync(StateHasChanged);
+        if (empresa is null) return;
+        try
+        {
+            var lista = await Api.ListarAsync(empresa.Value, ct);
+            if (!ct.IsCancellationRequested && Sesion.EmpresaActual?.EmpresaId == empresa) _lista = lista;
+        }
+        catch (ApiException e) { if (!ct.IsCancellationRequested) _error = e.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { if (!ct.IsCancellationRequested) _cargando = false; }
+    }
+    private void Creado(EstablecimientoDto creado)
+    {
+        if (creado.EmpresaId != Sesion.EmpresaActual?.EmpresaId) return;
+        _consulta?.Cancel();
+        _cargando = false;
+        _lista = _lista.Where(e => e.Id != creado.Id).Append(creado).OrderBy(e => e.Id).ToList();
+        _mostrarAlta = false; _error = null;
+        _mensaje = $"Se creó el establecimiento {creado.Nombre}.";
+    }
+    private async Task CancelarAlta() { _mostrarAlta = false; await CargarAsync(); }
+    public void Dispose() { _cerrado = true; Sesion.Cambio -= CambioSesion; _consulta?.Cancel(); _consulta?.Dispose(); }
+}

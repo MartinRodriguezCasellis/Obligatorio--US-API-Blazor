@@ -1,0 +1,113 @@
+@inject IPotrerosApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IDisposable
+
+<section class="card card-body" aria-label="Formulario de potrero">
+    <EditForm EditContext="_contexto" OnSubmit="GuardarAsync" FormName="potrero" novalidate>
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <NavigationLock ConfirmExternalNavigation="@Modificado" />
+        <fieldset disabled="@_guardando">
+            <div class="mb-3">
+                <label for="nombre-potrero">Nombre</label>
+                <InputText id="nombre-potrero" class="form-control" @bind-Value="_modelo.Nombre" />
+                <ValidationMessage For="() => _modelo.Nombre" />
+            </div>
+            <div class="mb-3">
+                <label for="superficie-potrero">Superficie declarada (ha)</label>
+                <InputNumber id="superficie-potrero" class="form-control" step="any" @bind-Value="_modelo.SuperficieHa" />
+                <ValidationMessage For="() => _modelo.SuperficieHa" />
+                <p class="form-text">Valor positivo, hasta 4 decimales. No se calcula desde el dibujo.</p>
+            </div>
+            <MapaPotrero @ref="_mapa" Geometria="_geometriaInicial" Editable="true" OnModificado="MapaModificado" />
+            <ValidationMessage For="() => _modelo.LimitesGeoJson" />
+            <button type="submit" class="btn btn-success" disabled="@(_guardando || _bloqueado || _confirmarCancelacion)">@(_guardando ? "Guardando..." : Editando ? "Guardar cambios" : "Guardar potrero")</button>
+            <button type="button" class="btn btn-outline-secondary ms-2" disabled="@_guardando" @onclick="CancelarAsync">@(_bloqueado ? (Editando ? "Consultar detalle" : "Consultar listado") : Editando ? "Cancelar edición" : "Cancelar alta")</button>
+        </fieldset>
+    </EditForm>
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_confirmarCancelacion)
+    {
+        <div role="alert" class="alert alert-warning">
+            <p>Hay cambios sin guardar. ¿Querés descartar este formulario?</p>
+            <button type="button" class="btn btn-warning" @onclick="DescartarAsync">Descartar formulario</button>
+            <button type="button" class="btn btn-secondary" @onclick="() => _confirmarCancelacion = false">Seguir editando</button>
+        </div>
+    }
+</section>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+    [Parameter] public PotreroDto? Inicial { get; set; }
+    [Parameter] public EventCallback<int> OnGuardado { get; set; }
+    [Parameter] public EventCallback OnCancelar { get; set; }
+    private DatosPotreroDto _modelo = null!;
+    private EditContext _contexto = null!;
+    private ValidationMessageStore _erroresServidor = null!;
+    private JsonElement? _geometriaInicial;
+    private MapaPotrero? _mapa;
+    private readonly CancellationTokenSource _vida = new();
+    private bool _geometriaModificada;
+    private bool _guardando, _bloqueado, _confirmarCancelacion, _cerrado;
+    private string? _error;
+    private bool Editando => Inicial is not null;
+    private bool Modificado => _geometriaModificada || _contexto.IsModified();
+    protected override void OnInitialized()
+    {
+        _geometriaInicial = Inicial?.LimitesGeoJson.Clone();
+        _modelo = Inicial is { } dato
+            ? new ActualizarPotreroDto { Nombre = dato.Nombre, SuperficieHa = dato.SuperficieHa, LimitesGeoJson = _geometriaInicial }
+            : new CrearPotreroDto { EstablecimientoId = EstablecimientoId };
+        _contexto = new(_modelo); _erroresServidor = new(_contexto);
+        _contexto.OnFieldChanged += CampoModificado;
+        _contexto.OnValidationRequested += LimpiarErrores;
+    }
+    private void MapaModificado() { _geometriaModificada = true; _erroresServidor.Clear(_contexto.Field(nameof(_modelo.LimitesGeoJson))); Edicion.Actualizar(Modificado, _guardando); }
+    private void CampoModificado(object? sender, FieldChangedEventArgs e) { _erroresServidor.Clear(e.FieldIdentifier); Edicion.Actualizar(Modificado, _guardando); }
+    private void LimpiarErrores(object? sender, ValidationRequestedEventArgs e) => _erroresServidor.Clear();
+    private async Task GuardarAsync()
+    {
+        if (_guardando || _bloqueado || _confirmarCancelacion) return;
+        if (!Sesion.PuedeGestionarPotreros || Sesion.EmpresaActual?.EmpresaId != EmpresaId)
+        { _error = "El contexto cambió o ya no tenés permiso para gestionar."; return; }
+        _guardando = true; _error = null; Edicion.Actualizar(Modificado, true);
+        try
+        {
+            var estado = _mapa is null ? new EstadoMapa(null, false, false) : await _mapa.LeerYBloquearAsync();
+            if (!estado.Disponible) { _error = "El mapa todavía no está disponible. Esperá a que termine de cargar."; return; }
+            if (estado.Pendiente) { _error = "Terminá de dibujar el polígono antes de guardar."; return; }
+            _modelo.LimitesGeoJson = estado.Geometria;
+            if (!_contexto.Validate()) return;
+            int id;
+            if (_modelo is CrearPotreroDto alta)
+            { alta.EstablecimientoId = EstablecimientoId; id = (await Api.CrearAsync(EmpresaId, alta, _vida.Token)).Id; }
+            else
+            { await Api.ActualizarAsync(EmpresaId, EstablecimientoId, Inicial!.Id, (ActualizarPotreroDto)_modelo, _vida.Token); id = Inicial.Id; }
+            _contexto.MarkAsUnmodified(); _geometriaModificada = false; Edicion.Actualizar(false);
+            await OnGuardado.InvokeAsync(id);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message; _bloqueado = e.ResultadoIncierto || e.Estado is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound;
+            foreach (var campo in e.Errores) _erroresServidor.Add(_contexto.Field(campo.Key), campo.Value);
+            _contexto.NotifyValidationStateChanged();
+        }
+        catch (JSException) { _error = "No se pudo leer el dibujo. Volvé a abrir la pantalla antes de guardar."; }
+        catch (OperationCanceledException) when (_vida.IsCancellationRequested) { }
+        finally
+        {
+            _guardando = false;
+            if (!_cerrado) { if (_mapa is not null) await _mapa.DesbloquearAsync(); Edicion.Actualizar(Modificado); }
+        }
+    }
+    private async Task CancelarAsync()
+    { if (_guardando) return; if (Modificado && !_bloqueado) _confirmarCancelacion = true; else await DescartarAsync(); }
+    private async Task DescartarAsync() { _contexto.MarkAsUnmodified(); _geometriaModificada = false; Edicion.Actualizar(false); await OnCancelar.InvokeAsync(); }
+    public void Dispose()
+    {
+        _cerrado = true; _vida.Cancel(); _vida.Dispose();
+        _contexto.OnFieldChanged -= CampoModificado; _contexto.OnValidationRequested -= LimpiarErrores;
+        Edicion.Actualizar(false);
+    }
+}

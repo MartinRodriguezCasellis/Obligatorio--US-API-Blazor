@@ -1,0 +1,11 @@
+@page "/empresas/{EmpresaId:int}/establecimientos/{EstablecimientoId:int}/potreros/nuevo"
+
+<PageTitle>Nuevo potrero — SIGA</PageTitle>
+<AuthorizeView>
+    <Authorized><GestionPotreroPanel EmpresaId="EmpresaId" EstablecimientoId="EstablecimientoId" /></Authorized>
+    <NotAuthorized><IrALogin /></NotAuthorized>
+</AuthorizeView>
+@code {
+    [Parameter] public int EmpresaId { get; set; }
+    [Parameter] public int EstablecimientoId { get; set; }
+}

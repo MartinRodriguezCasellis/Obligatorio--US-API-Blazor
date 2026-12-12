@@ -1,0 +1,6 @@
+@page "/mi-contrasena"
+@inject NavigationManager Navigation
+<PageTitle>Mi contraseña — SIGA</PageTitle>
+<h1>Mi contraseña</h1>
+<AuthorizeView><Authorized><FormularioContrasena OnCancelar="Volver" /></Authorized><NotAuthorized><IrALogin /></NotAuthorized></AuthorizeView>
+@code { private void Volver() => Navigation.NavigateTo("/establecimientos"); }

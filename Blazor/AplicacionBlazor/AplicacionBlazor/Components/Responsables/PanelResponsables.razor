@@ -1,0 +1,72 @@
+@using AplicacionBlazor.DTOs.Responsable
+@inject IResponsablesApiService Api
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@implements IAsyncDisposable
+
+<section aria-label="Responsables del establecimiento" class="mt-4">
+    <h2>Responsables del establecimiento</h2>
+    <p>La responsabilidad no otorga roles ni permisos. Retirarla conserva la historia y los accesos del usuario.</p>
+    <p><button class="btn btn-outline-secondary btn-sm" disabled="@(_guardando || _cargando || Edicion.Guardando)" @onclick="ConsultarAsync">Consultar responsables actuales</button></p>
+    <NavigationLock ConfirmExternalNavigation="@_edicion.IsModified()" />
+    @if (_mensaje is not null) { <p role="status" class="alert alert-success">@_mensaje</p> }
+    @if (_error is not null) { <p role="alert" class="alert alert-danger">@_error</p> }
+    @if (_avisoGestion is not null) { <p role="alert" class="alert alert-warning">@_avisoGestion</p> }
+    @if (_cargando) { <p role="status">Cargando responsables...</p> }
+    else
+    {
+        @if (_lista.Count == 0 && _error is null) { <p>No hay responsables registrados en este establecimiento.</p> }
+        @if (_lista.Count > 0)
+        {
+            <table class="table"><thead><tr><th>Nombre</th><th>Responsabilidad</th><th>Acceso a la empresa</th><th>Acción</th></tr></thead>
+                <tbody>@foreach (var r in _lista)
+                {
+                    <tr @key="r.UsuarioId" data-testid="@($"responsable-{r.UsuarioId}")">
+                        <td>@r.NombreCompleto</td><td>@Situacion(r)</td><td>@(r.AccesoVigente ? "Vigente" : "Sin acceso vigente")</td>
+                        <td>@if (Gestion && r.Activo)
+                        { <button class="btn btn-outline-danger btn-sm" disabled="@Ocupado" @onclick="() => _retirar = r">Retirar responsabilidad de @r.NombreCompleto</button> }</td>
+                    </tr>
+                }</tbody>
+            </table>
+        }
+        @if (_retirar is { } retiro)
+        {
+            <div role="alert" class="alert alert-warning">
+                <p>¿Confirmás retirar la responsabilidad de @retiro.NombreCompleto? Se conserva la asociación histórica; no cambia su cuenta, sus roles ni sus accesos.</p>
+                <button class="btn btn-danger" disabled="@(_guardando || Edicion.Guardando)" @onclick="RetirarAsync">Confirmar retiro de responsabilidad</button>
+                <button class="btn btn-secondary" disabled="@_guardando" @onclick="() => _retirar = null">Cancelar retiro de responsabilidad</button>
+            </div>
+        }
+        @if (Gestion)
+        {
+            @if (!EstablecimientoActivo) { <p>No se pueden asignar o reactivar responsabilidades en un establecimiento inactivo. Se permite retirar las existentes.</p> }
+            else if (_opciones.Count == 0) { <p>No hay usuarios disponibles para asignar o reactivar responsabilidades. No se crearán cuentas ni roles.</p> }
+            else
+            {
+                <EditForm EditContext="_edicion" OnValidSubmit="AsignarAsync" class="card card-body">
+                    <DataAnnotationsValidator /><ValidationSummary />
+                    <fieldset disabled="@(_guardando || _bloqueado || Edicion.Guardando || _retirar is not null || _descartar)">
+                        <label for="responsable-disponible">Usuario responsable</label>
+                        <InputSelect id="responsable-disponible" class="form-select" @bind-Value="_datos.UsuarioId">
+                            <option value="0">Seleccioná una persona</option>
+                            @foreach (var u in _opciones) { <option @key="u.UsuarioId" value="@u.UsuarioId">@u.NombreCompleto</option> }
+                        </InputSelect>
+                        <ValidationMessage For="() => _datos.UsuarioId" />
+                    </fieldset>
+                    <div class="barra-acciones mb-0">
+                        <button class="btn btn-primary" type="submit" disabled="@(_guardando || _bloqueado || Edicion.Guardando || _retirar is not null || _descartar)">@(_guardando ? "Guardando responsabilidad..." : "Asignar o reactivar responsabilidad")</button>
+                        <button class="btn btn-secondary" type="button" disabled="@(_guardando || !_edicion.IsModified())" @onclick="CancelarSeleccion">Cancelar selección</button>
+                    </div>
+                </EditForm>
+            }
+        }
+    }
+    @if (_descartar)
+    {
+        <div role="alert" class="alert alert-warning">
+            <p>¿Querés descartar la selección de responsable?</p>
+            <button class="btn btn-warning" @onclick="DescartarAsync">Descartar selección</button>
+            <button class="btn btn-secondary" @onclick="() => _descartar = false">Conservar selección</button>
+        </div>
+    }
+</section>

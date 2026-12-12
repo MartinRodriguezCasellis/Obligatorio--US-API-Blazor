@@ -1,0 +1,61 @@
+@inject IEmpresasApiService Empresas
+@inject IAuthApiService Auth
+@inject SesionWeb Sesion
+@inject EdicionPendiente Edicion
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<h1>@(Gestion ? Id.HasValue ? "Editar empresa" : "Nueva empresa" : Id.HasValue ? "Detalle de empresa" : "Empresas")</h1>
+<p>Empresas accesibles según tus permisos. Consultar una empresa no cambia la empresa de trabajo seleccionada.</p>
+@if (_cargando) { <p role="status">Cargando empresas...</p> }
+else if (_error is not null)
+{
+    <p role="alert" class="alert alert-danger">@_error</p>
+    <button class="btn btn-outline-primary" @onclick="ConsultarAsync">Consultar estado actual</button>
+    <a class="btn btn-link" href="/empresas">Volver a empresas</a>
+}
+else if (Gestion)
+{
+    <FormularioEmpresa @key="_version" Original="_detalle" OnGuardado="GuardadoAsync" OnCancelar="Volver" OnConsultar="ConsultarYVolverAsync" />
+}
+else if (_detalle is { } dato)
+{
+    <h2>@dato.Nombre</h2>
+    <dl><dt>Actividad</dt><dd>@(dato.Activo ? "Activa" : "Inactiva")</dd></dl>
+    @if (Sesion.EmpresaActual?.EmpresaId == dato.Id)
+    {
+        <div class="barra-acciones">
+            <a class="btn btn-primary" href="/establecimientos">Ver establecimientos de la empresa</a>
+            @if (Sesion.PuedeAdministrarUsuariosEmpresa) { <a class="btn btn-outline-primary" href="/usuarios">Ver usuarios de la empresa</a> }
+        </div>
+    }
+    else if (dato.Activo)
+    {
+        <p class="text-muted">Para trabajar con sus establecimientos, elegila en «Empresa actual», arriba.</p>
+    }
+    <a class="btn btn-outline-secondary" href="/empresas">Volver a empresas</a>
+    @if (!_bajando && Sesion.PuedeEditarEmpresa(dato.Id))
+    { <a class="btn btn-primary ms-2" href="@($"/empresas/{dato.Id}/editar")">Editar empresa</a> }
+    @if (Sesion.PuedeAdministrarEmpresas && dato.Activo)
+    { <button class="btn btn-outline-danger ms-2" disabled="@_bajando" @onclick="() => _confirmar = true">Dar de baja</button> }
+    @if (_confirmar)
+    {
+        <div role="alert" class="alert alert-warning mt-3">
+            <p>La baja de @dato.Nombre conserva la empresa y sus registros relacionados. Dejará de estar disponible como empresa de trabajo; la consulta histórica depende de tus permisos. ¿Confirmás la baja?</p>
+            <button class="btn btn-danger" disabled="@_bajando" @onclick="BajaAsync">@(_bajando ? "Dando de baja..." : "Confirmar baja")</button>
+            <button class="btn btn-secondary ms-2" disabled="@_bajando" @onclick="() => _confirmar = false">Cancelar baja</button>
+        </div>
+    }
+}
+else
+{
+    @if (Sesion.PuedeAdministrarEmpresas) { <a class="btn btn-primary my-3" href="/empresas/nueva">Nueva empresa</a> }
+    @if (_lista.Count == 0) { <p>No hay empresas activas accesibles.</p> }
+    else
+    {
+        <table class="table"><thead><tr><th>Nombre</th><th>Actividad</th></tr></thead>
+            <tbody>@foreach (var e in _lista)
+            { <tr @key="e.Id"><td><a href="@($"/empresas/{e.Id}")">@e.Nombre</a></td><td>@(e.Activo ? "Activa" : "Inactiva")</td></tr> }</tbody>
+        </table>
+    }
+}
